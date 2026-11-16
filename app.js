@@ -1,6 +1,6 @@
 /* Voyager Vault – offline travel document folders (all data stays on this device) */
 'use strict';
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.3.2';
 
 const CATS = [
   { id: 'passport',  label: 'Passport / ID',  short: 'Passport',  folder: 'Passport_ID',  ic: 'book-user', c1: '#818CF8', c2: '#6366F1' },
@@ -844,11 +844,12 @@ function todoHint(t, prio, date, time) {
   const at = date ? Reminders.parseLocal(`${date}T${time || '09:00'}`) : null;
   if (prio === 'normal') return at ? `🔵 One reminder on ${Reminders.fmt(at)}.` : '🔵 Pick a date and time to get a reminder, or leave it empty for no reminder.';
   const lead = Reminders.leadStart(t);
-  const parts = [];
-  if (at) parts.push(`at ${Reminders.fmt(at)}`);
-  if (lead) parts.push(`from ${Reminders.fmt(lead)} (2 days before travel)`);
-  if (!parts.length) return '🔴 Urgent needs a time or trip dates. Add a reminder time so the alarm knows when to ring.';
-  return `🔴 Full-screen red alarm ${parts.join(' and ')}, repeating every 6 h until you tick it off.${Native.quiet() ? ' Night repeats (11 pm–6 am) wait until 6 am.' : ''}`;
+  if (!at && !lead) return '🔴 Urgent needs a time or trip dates. Add a reminder time so the alarm knows when to ring.';
+  const night = Native.quiet() ? ' Night repeats (11 pm–6 am) wait until 6 am.' : '';
+  if (!lead) return `🔴 One red alarm at ${Reminders.fmt(at)}. Add trip dates to get the 6-hourly repeats before travel.`;
+  const rep = `every 6 h from ${Reminders.fmt(lead)} (2 days before travel) until you tick it off.${night}`;
+  if (at && at < lead) return `🔴 One red alarm at ${Reminders.fmt(at)}. If it's still open, it repeats ${rep}`;
+  return `🔴 Full-screen red alarm ${at ? `at ${Reminders.fmt(at)} and ` : ''}${rep}`;
 }
 function openTodoSheet(t, todoId) {
   const x = todoId ? (t.todos || []).find(y => y.id === todoId) : null;

@@ -1,7 +1,7 @@
 {
-  "versionCode": 11,
-  "versionName": "2.3.1",
-  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.3.1.apk",
+  "versionCode": 12,
+  "versionName": "2.3.2",
+  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.3.2.apk",
   "sizeMB": "4.1",
-  "notes": "Packing list PDF is now a clean checklist: empty OUT / BACK boxes and item counts, without packed totals that go out of date."
+  "notes": "Urgent to-dos: your own reminder time rings once; the 6-hourly repeats now only start 2 days before travel."
 }

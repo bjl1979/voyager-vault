@@ -1,9 +1,10 @@
 /* Voyager Vault – to-do reminder rules (pure functions, no storage, no UI)
  *
  *  Normal  : one reminder at the time you set.
- *  Urgent  : red full-screen alarm at the time you set AND from 2 days before
- *            the trip starts (09:00), repeating every 6 hours until done.
- *            Repeats stop once the trip has ended.
+ *  Urgent  : one red full-screen alarm at the time you set (any time, even early).
+ *            The 6-hourly repeats only start 2 days before the trip (09:00) and
+ *            continue until done; they stop once the trip has ended.
+ *            Changing the time gives one alarm at the new time, then the same rule.
  *  Delayed : not important right now, so no reminders.
  *  Quiet hours (23:00–06:00, optional): a repeat landing in the night waits until 06:00.
  */
@@ -11,7 +12,7 @@
   'use strict';
   const HOUR = 3600e3, DAY = 24 * HOUR;
   const R = {
-    EVERY_H: 6, LEAD_DAYS: 2, START_HOUR: 9, QUIET_FROM: 23, QUIET_TO: 6, MAX: 200, NO_DATES_DAYS: 14,
+    EVERY_H: 6, LEAD_DAYS: 2, START_HOUR: 9, QUIET_FROM: 23, QUIET_TO: 6, MAX: 200,
 
     /** 'YYYY-MM-DDTHH:MM' (local) → epoch ms */
     parseLocal(s) {
@@ -50,22 +51,23 @@
       const at = this.parseLocal(todo.remindAt);
       if (todo.priority !== 'urgent') return at && at > now ? [at] : [];
 
-      const anchors = [at, this.leadStart(trip)].filter(x => x != null);
-      if (!anchors.length) return [];
-      const anchor = Math.min(...anchors);
-      const end = this.tripEnd(trip) ?? anchor + this.NO_DATES_DAYS * DAY;
-      const step = this.EVERY_H * HOUR;
+      // Urgent:
+      //  • the "Remind me" time you set rings ONCE (even an early one, even in quiet hours);
+      //  • the 6-hourly repeats only start 2 days before travel (09:00) and run until done / trip end.
       const out = [];
-      let k = anchor > now ? 0 : Math.ceil((now + 1000 - anchor) / step);
-      for (; out.length < this.MAX; k++) {
-        const t = anchor + k * step;
-        if (t > end) break;
-        const s = quiet ? this.quietShift(t) : t;
-        if (s > end || s <= now) continue;
-        if (out[out.length - 1] !== s) out.push(s);
+      const lead = this.leadStart(trip), end = this.tripEnd(trip);
+      if (lead != null) {
+        const step = this.EVERY_H * HOUR;
+        let k = lead > now ? 0 : Math.ceil((now + 1000 - lead) / step);
+        for (; out.length < this.MAX; k++) {
+          const t = lead + k * step;
+          if (t > end) break;
+          const s = quiet ? this.quietShift(t) : t;
+          if (s > end || s <= now) continue;
+          if (out[out.length - 1] !== s) out.push(s);
+        }
       }
-      // the exact time you chose always rings, even if it falls in quiet hours
-      if (at && at > now && at <= end && !out.includes(at)) { out.push(at); out.sort((a, b) => a - b); }
+      if (at && at > now && (end == null || at <= end) && !out.includes(at)) { out.push(at); out.sort((a, b) => a - b); }
       return out;
     },
 
@@ -89,10 +91,12 @@
       const next = this.times(trip, todo, now, opts)[0];
       const at = this.parseLocal(todo.remindAt);
       if (todo.priority === 'urgent') {
-        if (next) return `⏰ ${this.fmt(next)} · every ${this.EVERY_H} h until done`;
-        const end = this.tripEnd(trip);
+        const lead = this.leadStart(trip), end = this.tripEnd(trip);
         if (end && end < now) return 'Trip ended · reminders stopped';
-        return 'Set a time or trip dates to get alarms';
+        if (!next) return 'Set a time or trip dates to get alarms';
+        if (lead == null) return `⏰ ${this.fmt(next)} · add trip dates for 6-hourly repeats`;
+        if (next < lead) return `⏰ ${this.fmt(next)}, then every ${this.EVERY_H} h from ${this.fmt(lead)}`;
+        return `⏰ ${this.fmt(next)} · every ${this.EVERY_H} h until done`;
       }
       if (next) return `⏰ ${this.fmt(next)}`;
       if (at) return `⏰ ${this.fmt(at)} · overdue`;

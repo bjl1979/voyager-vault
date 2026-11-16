@@ -15,12 +15,12 @@ Keep your passport copy, visa, flight tickets, hotel bookings and insurance in a
 - **Restore** any backup zip later from Settings.
 - Works offline, has no account or cloud, and does no tracking. The Ocean-night and Sky-day themes are included.
 
-## 📱 Android app (v2.3.1) – To-Do with alarm reminders
+## 📱 Android app (v2.3.2) – To-Do with alarm reminders
 The Android app is the full Voyager Vault **plus a To-Do list in every trip, with real alarms** that ring even when the app is closed and the phone is in airplane mode.
 
 | Priority | Reminder |
 |---|---|
-| 🔴 **Urgent** | Full-screen **red alarm** at the time you set **and** from 2 days before the trip (09:00), repeating **every 6 hours until you tap DONE**. Night repeats (11 pm–6 am) wait until 6 am (switch off in Settings). |
+| 🔴 **Urgent** | One full-screen **red alarm** at the time you set; then, if still open, **every 6 hours from 2 days before the trip (09:00) until you tap DONE**. Night repeats (11 pm–6 am) wait until 6 am (switch off in Settings). |
 | 🔵 **Normal** | One notification at the time you set. |
 | ⏸ **Delayed** | Not important right now, so no reminders. |
 
