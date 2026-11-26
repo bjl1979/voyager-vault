@@ -430,3 +430,21 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
 .pdfbtn{width:100%;display:flex;align-items:center;gap:9px;margin:0 0 10px;padding:11px 12px;border-radius:14px;background:var(--surface);border:1px solid var(--ghost-line);color:var(--sky);font-weight:700;font-size:13.5px;text-align:left}
 .pdfbtn .ico:last-child{margin-left:auto;color:var(--muted)}
 :root[data-theme="light"] .pdfbtn{color:var(--azure)}
+
+/* ================= v2.4 – search in To-Do and Pack ================= */
+.lsearch{margin:12px 0 10px}
+.lsbox{display:flex;align-items:center;gap:9px;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:0 6px 0 12px;color:var(--muted)}
+.lsbox:focus-within{border-color:var(--azure2)}
+.lsbox input{flex:1;min-width:0;background:none;border:0;outline:0;padding:11px 0;font-size:15px;color:var(--text)}
+.lsbox input::-webkit-search-cancel-button{display:none}
+.lsclear{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;color:var(--muted)}
+.lscount{font-size:12px;font-weight:700;color:var(--sky);margin:7px 4px 0}
+.lscount.none{color:var(--amber)}
+:root[data-theme="light"] .lscount{color:var(--azure)}
+mark.hl{background:rgba(255,181,71,.45);color:inherit;border-radius:3px;padding:0 1px}
+.sec.folded .it,.sec.folded .addit{display:none}
+.searching .sec.folded .it:not(.hidden){display:flex}
+.searching .addit{display:none}
+.tgrp.folded .task{display:none}
+.searching .tgrp.folded .task:not(.hidden){display:flex}
+.task.hidden,.it.hidden,.sec.hidden,.tgrp.hidden{display:none!important}

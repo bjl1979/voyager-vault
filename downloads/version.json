@@ -1,7 +1,7 @@
 {
-  "versionCode": 12,
-  "versionName": "2.3.2",
-  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.3.2.apk",
+  "versionCode": 13,
+  "versionName": "2.4.0",
+  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.4.0.apk",
   "sizeMB": "4.1",
-  "notes": "Urgent to-dos: your own reminder time rings once; the 6-hourly repeats now only start 2 days before travel."
+  "notes": "Search in the To-Do and Pack tabs: type to filter tasks and packing items, matches highlighted, even inside folded sections."
 }

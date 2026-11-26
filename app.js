@@ -1,6 +1,6 @@
 /* Voyager Vault – offline travel document folders (all data stays on this device) */
 'use strict';
-const APP_VERSION = '2.3.2';
+const APP_VERSION = '2.4.0';
 
 const CATS = [
   { id: 'passport',  label: 'Passport / ID',  short: 'Passport',  folder: 'Passport_ID',  ic: 'book-user', c1: '#818CF8', c2: '#6366F1' },
@@ -367,6 +367,7 @@ const PLANE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="#1E6FD9"><p
 const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 
 async function renderHome() {
+  for (const k in listSearch) delete listSearch[k];   // a trip's searches end when you leave it
   document.title = 'Voyager Vault';
   app.innerHTML = `
     <header class="hero">
@@ -585,6 +586,7 @@ async function renderTrip(id, tabArg) {
     else if (d.item) { if (Date.now() - lastLongPress > 600) togglePackItem(t, d.item); }
   };
   wirePackInputs(t);
+  if (tab === 'todo' || tab === 'pack') wireListSearch(t.id, tab);
 
   // swipe left / right to change tab
   const pane = $('.tabbody', app);
@@ -648,21 +650,22 @@ async function packHTML(t) {
       <div class="bar2"><i style="width:${pct}%"></i></div></div>`;
   }
   h += `<button class="pdfbtn" data-act="packpdf">${icon('file-text', 17, 2.2)}Export packing list as PDF${icon('chevron-right', 16, 2.2)}</button>`;
+  h += listSearchBox('pack', 'Search items…');
   for (const s of c.sections) {
     const p = presetOf(s.key);
     const sd = s.items.filter(i => home ? i.home : i.packed).length, stot = s.items.length;
     const spct = stot ? Math.round(sd * 100 / stot) : 0;
     const state = !stot ? 'No items yet' : sd === stot ? `<span class="done-tag">${icon('check', 12, 3)}${home ? 'All back in the bag' : 'All packed'}</span>`
       : `${sd}/${stot} ${home ? 'back in bag' : 'packed'} <span class="mini"><i style="width:${spct}%;${home ? 'background:#FFB547' : ''}"></i></span>`;
-    h += `<div class="sec" data-secid="${s.id}"><div class="sh2"><button class="secbtn" data-sec="${s.id}" aria-expanded="${!s.collapsed}">
+    h += `<div class="sec ${s.collapsed ? 'folded' : ''}" data-secid="${s.id}" data-q="${esc(normQ(s.name))}"><div class="sh2"><button class="secbtn" data-sec="${s.id}" aria-expanded="${!s.collapsed}">
         <span class="chip-ic" style="width:34px;height:34px;background:linear-gradient(145deg,${p.c1},${p.c2})">${icon(p.ic, 17, 2.2)}</span>
         <span class="nm"><b>${esc(s.name)}</b><small>${state}</small></span>${icon(s.collapsed ? 'chevron-right' : 'chevron-down', 18, 2.2, 'chev')}</button>
         <button class="more" data-secmenu="${s.id}" aria-label="Section options">${icon('ellipsis', 18)}</button></div>`;
-    if (!s.collapsed) {
+    {   // folded sections still carry their items (hidden) so search can find them
       for (const i of s.items) {
         const cls = home ? (i.home ? 'home' : i.packed ? 'out' : '') : (i.packed ? 'on' : '');
         const ticked = home ? i.home : i.packed;
-        h += `<button class="it ${cls}" data-item="${s.id}:${i.id}"><span class="cb">${ticked ? icon('check', 14, 3) : ''}</span><span class="tx">${esc(i.text)}</span>
+        h += `<button class="it ${cls}" data-item="${s.id}:${i.id}" data-q="${esc(normQ(i.text))}"><span class="cb">${ticked ? icon('check', 14, 3) : ''}</span><span class="tx">${esc(i.text)}</span>
           ${i.qty ? `<span class="qty">×${i.qty}</span>` : ''}${home && i.home ? `<span class="back">${icon('rotate-ccw', 11, 2.6)}BACK</span>` : ''}</button>`;
       }
       h += `<form class="addit" data-addto-sec="${s.id}">${icon('plus', 16, 2.4)}<input enterkeyhint="done" maxlength="80" placeholder="Add item (e.g. Batteries x4)" aria-label="Add item to ${esc(s.name)}"></form>`;
@@ -811,24 +814,88 @@ async function openCopyPackSheet(t) {
   });
 }
 
+/* ---------------- search inside To-Do and Pack ---------------- */
+const normQ = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const listSearch = {};                     // { tripId: { todo: 'text', pack: 'text' } } – cleared when leaving the trip
+const curSearch = (tab) => ((currentTrip && listSearch[currentTrip.id]) || {})[tab] || '';
+function listSearchBox(tab, ph) {
+  const q = curSearch(tab);
+  return `<div class="lsearch" data-ls="${tab}"><label class="lsbox">${icon('search', 17)}<input type="search" placeholder="${ph}" value="${esc(q)}" autocomplete="off" enterkeyhint="search" aria-label="${ph}">
+    <button type="button" class="lsclear ${q ? '' : 'hidden'}" aria-label="Clear search">${icon('x', 16, 2.4)}</button></label><p class="lscount hidden" aria-live="polite"></p></div>`;
+}
+function markMatches(el, q) {     // wrap the matching text in <mark>, accents/case ignored
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const chars = [...node.nodeValue], norm = chars.map(ch => normQ(ch));
+    if (norm.some(x => x.length !== 1)) continue;               // e.g. emoji – skip highlighting, still filtered
+    const i = norm.join('').indexOf(q); if (i < 0) continue;
+    const before = chars.slice(0, i).join(''), hit = chars.slice(i, i + q.length).join(''), after = chars.slice(i + q.length).join('');
+    const m = document.createElement('mark'); m.className = 'hl'; m.textContent = hit;
+    node.replaceWith(document.createTextNode(before), m, document.createTextNode(after));
+  }
+}
+function applyListSearch(tab) {
+  const root = $('.tabbody', app), box = root && $(`.lsearch[data-ls="${tab}"]`, root); if (!box) return;
+  const q = normQ(curSearch(tab).trim());
+  root.classList.toggle('searching', !!q);
+  $$('mark.hl', root).forEach(m => { const p = m.parentNode; m.replaceWith(document.createTextNode(m.textContent)); p.normalize(); });
+  let n = 0;
+  if (tab === 'pack') {
+    $$('.sec', root).forEach(sec => {
+      const secHit = !!q && sec.dataset.q.includes(q); let any = false;
+      $$('.it', sec).forEach(it => {
+        const hit = !q || secHit || it.dataset.q.includes(q);
+        it.classList.toggle('hidden', !hit);
+        if (q && hit) { any = true; n++; if (!secHit) markMatches($('.tx', it), q); }
+      });
+      if (secHit) markMatches($('.nm b', sec), q);
+      sec.classList.toggle('hidden', !!q && !any && !secHit);
+    });
+  } else {
+    $$('.tgrp', root).forEach(g => {
+      let any = false;
+      $$('.task', g).forEach(tk => {
+        const hit = !q || tk.dataset.q.includes(q);
+        tk.classList.toggle('hidden', !hit);
+        if (q && hit) { any = true; n++; $$('.tbody b, .tbody i', tk).forEach(el => markMatches(el, q)); }
+      });
+      g.classList.toggle('hidden', !!q && !any);
+    });
+  }
+  const cnt = $('.lscount', box), raw = curSearch(tab).trim();
+  cnt.classList.toggle('hidden', !q);
+  cnt.classList.toggle('none', !!q && !n);
+  cnt.textContent = !q ? '' : n ? `${n} match${n === 1 ? '' : 'es'}` : `No ${tab === 'pack' ? 'items' : 'tasks'} match “${raw}”`;
+}
+function wireListSearch(tripId, tab) {
+  const box = $(`.lsearch[data-ls="${tab}"]`, app); if (!box) return;
+  const inp = $('input', box), clr = $('.lsclear', box);
+  const set = v => { (listSearch[tripId] = listSearch[tripId] || {})[tab] = v; clr.classList.toggle('hidden', !v); applyListSearch(tab); };
+  inp.oninput = () => set(inp.value);
+  inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+  clr.onclick = e => { e.preventDefault(); inp.value = ''; set(''); inp.focus(); };
+  applyListSearch(tab);
+}
+
 /* ---------------- trip to-do list ---------------- */
 const showDoneTodos = {};
 function todoListHTML(t) {
   const todos = t.todos || [];
   const by = p => todos.filter(x => !x.done && x.priority === p).sort((a, b) => (a.remindAt || '9999').localeCompare(b.remindAt || '9999') || a.created - b.created);
   const done = todos.filter(x => x.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  const grp = (p, cls) => { const arr = by(p); return arr.length ? `<div class="grp ${cls}">${icon(PRIO[p].ic, 14, 2.4)}${PRIO[p].label.toUpperCase()} · ${arr.length}</div>` + arr.map(x => todoRow(t, x)).join('') : ''; };
+  const grp = (p, cls) => { const arr = by(p); return arr.length ? `<div class="tgrp"><div class="grp ${cls}">${icon(PRIO[p].ic, 14, 2.4)}${PRIO[p].label.toUpperCase()} · ${arr.length}</div>` + arr.map(x => todoRow(t, x)).join('') + '</div>' : ''; };
   let h = grp('urgent', 'u') + grp('normal', 'n') + grp('delayed', 'd');
   if (done.length) {
-    h += `<button class="grp c" data-act="tdone">${icon('circle-check', 14, 2.4)}COMPLETED · ${done.length} ${showDoneTodos[t.id] ? '▾' : '▸'}</button>`;
-    if (showDoneTodos[t.id]) h += done.map(x => todoRow(t, x)).join('');
+    h += `<div class="tgrp ${showDoneTodos[t.id] ? '' : 'folded'}"><button class="grp c" data-act="tdone">${icon('circle-check', 14, 2.4)}COMPLETED · ${done.length} ${showDoneTodos[t.id] ? '▾' : '▸'}</button>` +
+      done.map(x => todoRow(t, x)).join('') + '</div>';
   }
-  return `<div class="todo-list">${h}</div>`;
+  return listSearchBox('todo', 'Search tasks…') + `<div class="todo-list">${h}</div>`;
 }
 function todoRow(t, x) {
   const desc = Reminders.describe(t, x, Date.now(), { quiet: Native.quiet() });
   const late = !x.done && /overdue|ended/.test(desc);
-  return `<div class="task ${x.priority} ${x.done ? 'done' : ''}"><button class="tchk" data-ttog="${x.id}" aria-label="${x.done ? 'Mark not done' : 'Mark done'}">${x.done ? '✓' : ''}</button>
+  return `<div class="task ${x.priority} ${x.done ? 'done' : ''}" data-q="${esc(normQ(x.title + ' ' + (x.details || '')))}"><button class="tchk" data-ttog="${x.id}" aria-label="${x.done ? 'Mark not done' : 'Mark done'}">${x.done ? '✓' : ''}</button>
     <button class="tbody" data-todo="${x.id}"><b>${esc(x.title)}</b>${x.details ? `<i>${esc(x.details)}</i>` : ''}<small class="${late ? 'late' : ''}">${/^⏰/.test(desc) ? icon('alarm-clock', 12, 2.3) : ''}${esc(desc.replace(/^⏰ /, ''))}</small></button>
     ${x.priority === 'urgent' && !x.done ? '<span class="flag">URGENT</span>' : ''}</div>`;
 }
