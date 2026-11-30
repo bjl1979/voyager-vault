@@ -1,6 +1,6 @@
 /* Voyager Vault – offline travel document folders (all data stays on this device) */
 'use strict';
-const APP_VERSION = '2.4.0';
+const APP_VERSION = '2.5.0';
 
 const CATS = [
   { id: 'passport',  label: 'Passport / ID',  short: 'Passport',  folder: 'Passport_ID',  ic: 'book-user', c1: '#818CF8', c2: '#6366F1' },
@@ -28,8 +28,9 @@ const NOTE_TOPICS = [
   { k: 'To do',      ic: 'circle-check', col: '#2563EB', hint: 'e.g. Check in online 24 h before, print hotel voucher' },
 ];
 const topicOf = k => NOTE_TOPICS.find(n => n.k === k) || { ic: 'notebook-text', col: '#8DC5FF' };
+const splitText = t => t.split ? [...(t.split.people || []).map(p => p.name), ...(t.split.expenses || []).map(e => e.desc)].join(' ') : '';
 const packText = t => ((t.carry && t.carry.sections) || []).map(s => s.name + ' ' + s.items.map(i => i.text).join(' ')).join(' ');
-const noteText = t => packText(t) + ' ' + (t.noteItems || []).map(n => `${n.topic || ''} ${n.text}`).join(' ') + ' ' + (t.todos || []).map(x => `${x.title} ${x.details || ''}`).join(' ');
+const noteText = t => splitText(t) + ' ' + packText(t) + ' ' + (t.noteItems || []).map(n => `${n.topic || ''} ${n.text}`).join(' ') + ' ' + (t.todos || []).map(x => `${x.title} ${x.details || ''}`).join(' ');
 const PRIO = { urgent: { label: 'Urgent', ic: 'siren' }, normal: { label: 'Normal', ic: 'bell' }, delayed: { label: 'Delayed', ic: 'circle-pause' } };
 const openUrgent = t => (t.todos || []).filter(x => !x.done && x.priority === 'urgent').length;
 const collapsed = (() => { try { return JSON.parse(localStorage.getItem('vv-collapse') || '{}'); } catch { return {}; } })();
@@ -323,7 +324,7 @@ async function makeThumb(blob, type) {
 const thumbHTML = d => d.thumb ? `<img src="${d.thumb}" alt="">` : (d.type === 'application/pdf' ? 'PDF' : 'FILE');
 
 /* ---------------- offline status ---------------- */
-const OFFLINE_FILES = 19;
+const OFFLINE_FILES = 20;
 async function offlineStatus() {
   if (Native.isApp) return { supported: true, active: true, files: OFFLINE_FILES, shell: true, cache: 'built into the Android app', app: true };
   const st = { supported: 'serviceWorker' in navigator && 'caches' in window && location.protocol !== 'file:', active: false, files: 0, shell: false, cache: '' };
@@ -444,6 +445,7 @@ const TABS = [
   { id: 'essentials', label: 'Essentials', ic: 'star' },
   { id: 'todo', label: 'To-Do', ic: 'list-checks' },
   { id: 'pack', label: 'Pack', ic: 'luggage' },
+  { id: 'split', label: 'Split', ic: 'wallet' },
   { id: 'notes', label: 'Notes', ic: 'notebook-pen' },
   { id: 'folders', label: 'Folders', ic: 'folder-open' },
 ];
@@ -484,6 +486,7 @@ async function renderTrip(id, tabArg) {
   const badge = { essentials: pinned.length ? `<span class="bdg">${pinned.length}</span>` : '',
     todo: nU ? `<span class="bdg red">${nU}</span>` : openT.length ? `<span class="bdg">${openT.length}</span>` : '',
     notes: notes.length ? `<span class="bdg">${notes.length}</span>` : '',
+    split: splitBadge(t),
     pack: (() => { const c = packStats(t); return c.total ? (c.left ? `<span class="bdg">${c.left}</span>` : `<span class="bdg ok">${icon('check', 10, 3.5)}</span>`) : ''; })(),
     folders: docs.length ? `<span class="bdg">${docs.length}</span>` : '' };
   const tabsHTML = `<nav class="tabs" role="tablist">${TABS.map(x => `<button class="tab ${x.id === tab ? 'on' : ''}" role="tab" aria-selected="${x.id === tab}" data-tab="${x.id}">
@@ -513,6 +516,8 @@ async function renderTrip(id, tabArg) {
       <p>Buy a SIM, print a visa copy, exchange money… Mark a task <b>Urgent</b> for red alarms that repeat every 6 hours until done.</p></div>`;
   } else if (tab === 'pack') {
     body += await packHTML(t);
+  } else if (tab === 'split') {
+    body += splitHTML(t);
   } else if (tab === 'notes') {
     body += notes.length ? `<div class="notes-card">${notes.map(noteRow).join('')}</div>`
       : `<div class="empty"><div class="bigic">${icon('notebook-pen', 44, 1.6)}</div><h3>Things to remember</h3><p>Which SIM to buy, the currency, taxi apps, emergency numbers, the embassy address…</p></div>`;
@@ -538,6 +543,7 @@ async function renderTrip(id, tabArg) {
   const bars = {
     todo: `<button class="btn primary" data-act="todo">${icon('plus', 19, 2.4)}Add task</button>`,
     notes: `<button class="btn primary" data-act="note">${icon('plus', 19, 2.4)}Add note</button>`,
+    split: hasSplit(t) ? `<button class="btn ghost" data-xs="settle">${icon('hand-coins', 18)}Settle up</button><button class="btn primary" data-xs="add">${icon('plus', 19, 2.4)}Add expense</button>` : `<button class="btn primary" data-xs="person">${icon('user-plus', 18)}Add a person</button>`,
     pack: packMode(t) === 'home' && packStats(t).total
       ? `<button class="btn ghost" data-act="packreset">${icon('rotate-ccw', 18)}Reset return check</button>`
       : `<button class="btn primary" data-act="newsec">${icon('plus', 19, 2.4)}New section</button>`,
@@ -587,6 +593,7 @@ async function renderTrip(id, tabArg) {
   };
   wirePackInputs(t);
   if (tab === 'todo' || tab === 'pack') wireListSearch(t.id, tab);
+  if (tab === 'split') wireSplit(t);
 
   // swipe left / right to change tab
   const pane = $('.tabbody', app);
@@ -811,6 +818,278 @@ async function openCopyPackSheet(t) {
       c.mode = 'going';
       await savePack(t); await back(); toast(`✔ Copied ${added} items from ${src.destination}`); renderTrip(t.id);
     });
+  });
+}
+
+/* ---------------- Split: private, Splitwise-style shared costs per trip ---------------- */
+// People are just names in this app — nobody is ever contacted. Data lives on the trip (t.split),
+// so it is in trip.json backups. Rates are app-wide and cached for offline use.
+const SM = window.SplitMath;
+const readJSON = (k, d) => { try { return JSON.parse(store.get(k, '')) ?? d; } catch { return d; } };
+let fx = readJSON('vv-fx', null);              // { rates (per 1 USD), updated, fetchedAt, source }
+let fxMine = readJSON('vv-fx-mine', {}) || {};   // your own rates, e.g. what your card charged
+const splitOf = t => {
+  const sp = (t.split = t.split || { people: [], expenses: [], payments: [], showIn: 'asis' });
+  if (!sp.people.some(p => p.id === SM.ME)) sp.people.unshift({ id: SM.ME, name: 'You', created: 0 });
+  return sp;
+};
+const hasSplit = t => !!(t.split && ((t.split.expenses || []).length || (t.split.payments || []).length || (t.split.people || []).some(p => p.id !== SM.ME)));
+const pName = (sp, id) => id === SM.ME ? 'You' : (sp.people.find(p => p.id === id) || {}).name || 'Someone';
+const tripCur = t => SM.COUNTRY_CUR[isoFor(t.country)] || null;
+const defCur = t => splitOf(t).lastCurrency || tripCur(t) || store.get('vv-last-cur', 'USD');
+const rateOf = c => SM.rate(c, fx, fxMine);
+const localDate = at => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const ratesStale = () => !fx || Date.now() - (fx.fetchedAt || 0) > 12 * 3600e3;
+
+let fxBusy = false;
+async function getJSON(url) {
+  if (Native.isApp) return JSON.parse(await Native.fetchText(url));
+  const r = await fetch(url, { cache: 'no-store' }); return r.json();
+}
+async function refreshRates(force = false) {
+  if (fxBusy || !navigator.onLine || (!force && !ratesStale())) return false;
+  fxBusy = true;
+  try {
+    let got = null;
+    try { got = SM.parseRates(await getJSON('https://open.er-api.com/v6/latest/USD'), 'er'); } catch (e) { /* try the backup */ }
+    if (!got) { try { got = SM.parseRates(await getJSON('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'), 'fawaz'); } catch (e) { /* offline */ } }
+    if (!got) return false;
+    fx = { ...got, fetchedAt: Date.now() }; store.set('vv-fx', JSON.stringify(fx));
+    return true;
+  } finally { fxBusy = false; }
+}
+
+/** Everything the Split tab shows, worked out from the trip's people / expenses / payments. */
+function splitView(t) {
+  const sp = splitOf(t), raw = SM.balances(sp);
+  let net = raw, missing = [];
+  if (sp.showIn !== 'asis') { const r = SM.convertNet(raw, sp.showIn, fx, fxMine); net = r.net; missing = r.missing; if (missing.length) net = raw; }
+  const one = sp.showIn !== 'asis' && !missing.length;
+  const curs = Object.keys(net).filter(c => Object.values(net[c]).some(v => v));
+  const mine = curs.map(c => ({ c, v: net[c][SM.ME] || 0 })).filter(x => x.v);
+  const plans = curs.flatMap(c => SM.settle(net[c]).map(s => ({ ...s, c })));
+  const withYou = {};   // person → currency → + they owe you / − you owe them
+  for (const s of plans) {
+    if (s.to === SM.ME) { const o = (withYou[s.from] = withYou[s.from] || {}); o[s.c] = (o[s.c] || 0) + s.amount; }
+    if (s.from === SM.ME) { const o = (withYou[s.to] = withYou[s.to] || {}); o[s.c] = (o[s.c] || 0) - s.amount; }
+  }
+  const into = (obj, c, v) => { const cc = one ? sp.showIn : c, vv = one ? SM.conv(v, c, sp.showIn, fx, fxMine) : v; obj[cc] = (obj[cc] || 0) + vv; };
+  const spent = {}, yourShare = {};
+  for (const e of sp.expenses) { into(spent, e.currency, e.amount); if (e.split.includes(SM.ME)) into(yourShare, e.currency, SM.shares(e.amount, e.split)[SM.ME]); }
+  const usedCurs = [...new Set([...sp.expenses.map(e => e.currency), ...sp.payments.map(p => p.currency)])];
+  return { sp, net, missing, one, mine, plans, withYou, spent, yourShare, usedCurs };
+}
+function splitBadge(t) {
+  if (!hasSplit(t)) return '';
+  const v = splitView(t), n = Object.values(v.withYou).filter(o => Object.values(o).some(x => x)).length;
+  return n ? `<span class="bdg ${v.mine.some(x => x.v < 0) ? 'red' : ''}">${n}</span>` : (v.sp.expenses.length ? `<span class="bdg ok">${icon('check', 10, 3.5)}</span>` : '');
+}
+
+function splitHTML(t) {
+  const v = splitView(t), sp = v.sp, F = SM.fmt;
+  const others = sp.people.filter(p => p.id !== SM.ME);
+  if (!others.length && !sp.expenses.length) {
+    return `<div class="empty"><div class="bigic">${icon('wallet', 44, 1.6)}</div><h3>Split costs with your group</h3>
+      <p>Add the people you're sharing costs with, then log who paid for what. Voyager Vault works out who owes whom, with the fewest payments.</p>
+      <button class="btn primary" style="display:inline-flex;margin-top:14px" data-xs="person">${icon('user-plus', 18)}Add a person</button>
+      <p class="sub" style="margin-top:14px">They're just names in your app — nobody gets a message.</p></div>`;
+  }
+  const showOpts = ['asis', ...new Set([sp.showIn, tripCur(t), 'USD', 'QAR', 'EUR', 'INR', 'GBP', 'AED', 'CLP', 'ARS'].filter(c => c && c !== 'asis'))];
+  const otherCurs = v.usedCurs.filter(c => c !== sp.showIn);
+  const fxLine = sp.showIn === 'asis' ? '' : v.missing.length
+    ? `<div class="banner">${icon('banknote', 18)}<span>No exchange rate for ${v.missing.join(', ')} yet. Connect to update, or type it under <b>Rates</b>. Showing each currency separately for now.</span></div>`
+    : otherCurs.length ? `<p class="xfx">${otherCurs.map(c => { const r = rateOf(c) / rateOf(sp.showIn); return `1 ${sp.showIn} = ${r.toLocaleString(undefined, { maximumFractionDigits: r < 10 ? 3 : 1 })} ${c}${fxMine[c] ? ' (your rate)' : ''}`; }).join(' · ')}</p>` : '';
+  const owed = v.mine.filter(x => x.v > 0), owe = v.mine.filter(x => x.v < 0);
+  const list = [...sp.expenses.map(e => ({ k: 'e', at: e.at, r: e })), ...sp.payments.map(p => ({ k: 'p', at: p.at, r: p }))].sort((a, b) => b.at - a.at);
+  let h = `<div class="xshow"><label for="xShowIn">Show balances in</label>
+      <select id="xShowIn" class="input">${showOpts.map(c => `<option value="${c}"${c === sp.showIn ? ' selected' : ''}>${c === 'asis' ? 'As spent (each currency)' : c}</option>`).join('')}</select>
+      <button class="linkbtn" data-xs="rates">Rates</button></div>${fxLine}
+    <div class="xsum"><div class="xsum-h">${icon('scale', 15, 2.3)}Your balance</div>
+      ${!v.mine.length ? (sp.expenses.length ? `<div class="xsum-big even">${icon('check', 18, 3)}All settled up</div>` : '<div class="xsum-big" style="font-size:16px;color:var(--muted)">Nothing spent yet</div>') : ''}
+      ${owed.map(x => `<div class="xsum-row"><span>You are owed</span><b class="pos">${F(x.v, x.c)}</b></div>`).join('')}
+      ${owe.map(x => `<div class="xsum-row"><span>You owe</span><b class="neg">${F(-x.v, x.c)}</b></div>`).join('')}
+      ${Object.keys(v.spent).length ? `<div class="xsum-foot">Group spent ${Object.entries(v.spent).map(([c, x]) => F(x, c)).join(' · ')}${Object.keys(v.yourShare).length ? ` · your share ${Object.entries(v.yourShare).map(([c, x]) => F(x, c)).join(' · ')}` : ''}</div>` : ''}
+    </div>
+    <div class="section"><span class="xsh">${icon('users', 14, 2.3)}PEOPLE</span> <b>${sp.people.length}</b></div>
+    <div class="xpeople">${sp.people.map(p => `<button class="xchip${p.id === SM.ME ? ' me' : ''}" data-xs="person" data-id="${p.id}">${esc(p.id === SM.ME ? 'You' : p.name)}</button>`).join('')}
+      <button class="xchip add" data-xs="person">${icon('user-plus', 15, 2.3)}Add</button></div>`;
+  const settleRows = others.filter(p => v.withYou[p.id]).flatMap(p => Object.entries(v.withYou[p.id]).filter(([, x]) => x).map(([c, x]) =>
+    `<div class="xbal"><span class="xn">${esc(p.name)}</span>${x > 0 ? `<span class="pos">owes you <b>${F(x, c)}</b></span>` : `<span class="neg">you owe <b>${F(-x, c)}</b></span>`}</div>`));
+  if (settleRows.length) h += `<div class="section"><span class="xsh">${icon('hand-coins', 14, 2.3)}TO SETTLE WITH YOU</span></div><div class="xcard">${settleRows.join('')}</div>`;
+  const theirs = v.plans.filter(s => s.from !== SM.ME && s.to !== SM.ME);
+  if (theirs.length) h += `<div class="section"><span class="xsh">${icon('arrow-right-left', 14, 2.3)}OTHERS SETTLING UP</span></div><div class="xcard">${theirs.map(s => `<div class="xbal"><span class="xn">${esc(pName(sp, s.from))} → ${esc(pName(sp, s.to))}</span><b>${F(s.amount, s.c)}</b></div>`).join('')}</div>`;
+  h += `<div class="section"><span class="xsh">${icon('receipt', 14, 2.3)}EXPENSES</span> <b>${sp.expenses.length}</b></div>`;
+  h += list.length ? `<div class="xcard">${list.map(({ k, r }) => {
+    const d = fmtDate(localDate(r.at), {});
+    if (k === 'p') return `<button class="xrow pay" data-xs="pay" data-id="${r.id}"><span class="xd">${d}</span><span class="xt"><b>${esc(pName(sp, r.from))} paid ${esc(pName(sp, r.to))}</b><small>Settle up</small></span><span class="xa">${F(r.amount, r.currency)}</span></button>`;
+    const my = SM.shares(r.amount, r.split)[SM.ME] || 0;
+    const mineTxt = r.paidBy === SM.ME ? (r.amount - my ? `<span class="pos">you lent ${F(r.amount - my, r.currency)}</span>` : '') : my ? `<span class="neg">you borrowed ${F(my, r.currency)}</span>` : '<span class="muted">not involved</span>';
+    const conv = v.one && r.currency !== sp.showIn ? SM.conv(r.amount, r.currency, sp.showIn, fx, fxMine) : null;
+    return `<button class="xrow" data-xs="exp" data-id="${r.id}"><span class="xd">${d}</span><span class="xt"><b>${esc(r.desc)}</b>
+      <small>${esc(pName(sp, r.paidBy))} paid · split ${r.split.length === sp.people.length ? 'with everyone' : r.split.length + ' ways'}</small></span>
+      <span class="xa">${F(r.amount, r.currency)}${conv != null ? `<small class="muted">≈ ${F(conv, sp.showIn)}</small>` : ''}<small>${mineTxt}</small></span></button>`;
+  }).join('')}</div>` : `<p class="sub" style="text-align:center;margin:14px 0">No expenses yet. Tap <b>＋ Add expense</b> when someone pays for something.</p>`;
+  h += `<p class="hintpin">${icon('pin', 13)}Private to your app — the people you add are never contacted.${sp.showIn !== 'asis' && fx ? ` Rates from ${fmtDate(localDate(fx.updated), { year: 1 })}${Object.keys(fxMine).length ? '; your own rates take priority' : ''}.` : ''}</p>`;
+  return h;
+}
+
+function wireSplit(t) {
+  const sp = splitOf(t);
+  const handler = e => {
+    const b = e.target.closest('[data-xs]'); if (!b) return;
+    const k = b.dataset.xs, id = b.dataset.id;
+    if (k === 'person') openPersonSheet(t, id);
+    else if (k === 'exp') openExpenseSheet(t, id);
+    else if (k === 'add') openExpenseSheet(t);
+    else if (k === 'pay') openPaymentSheet(t, id);
+    else if (k === 'settle') openPaymentSheet(t);
+    else if (k === 'rates') openRatesSheet(t);
+  };
+  [$('.tabbody', app), $('.bar', app)].forEach(el => el && el.addEventListener('click', handler));
+  const sel = $('#xShowIn', app);
+  if (sel) sel.onchange = async () => { sp.showIn = sel.value; await DB.saveTrip(t); if (sp.showIn !== 'asis' && ratesStale()) await refreshRates(); renderTrip(t.id); };
+  if (sp.showIn !== 'asis' && ratesStale() && navigator.onLine) refreshRates().then(ok => { if (ok && currentTrip && currentTrip.id === t.id && tabFor(t.id) === 'split') renderTrip(t.id); });
+}
+const saveSplit = async t => { await DB.saveTrip(t); protectStorage(); };
+function peopleOpts(sp, sel) { return sp.people.map(p => `<option value="${p.id}"${p.id === sel ? ' selected' : ''}>${esc(p.id === SM.ME ? 'You' : p.name)}</option>`).join(''); }
+function curOpts(t, sel) { const first = tripCur(t); return [...new Set([sel, first, ...SM.CURRENCIES].filter(Boolean))].map(c => `<option${c === sel ? ' selected' : ''}>${c}</option>`).join(''); }
+
+function openPersonSheet(t, id) {
+  const sp = splitOf(t);
+  if (id === SM.ME) { toast('That\'s you — every expense can include you'); return; }
+  const p = id ? sp.people.find(x => x.id === id) : null;
+  const used = p && (sp.expenses.some(e => e.paidBy === p.id || e.split.includes(p.id)) || sp.payments.some(x => x.from === p.id || x.to === p.id));
+  openSheet(`<h3>${p ? 'Person' : 'Add a person'} · ${esc(t.destination)}</h3>
+    <label class="lbl" for="xpName">Name</label><input class="input" id="xpName" maxlength="40" placeholder="e.g. Jitesh" value="${esc(p ? p.name : '')}">
+    <p class="sub" style="margin-top:8px">Only you will see this name. Nobody is contacted.</p>
+    <div class="actions">${p ? `<button class="btn danger" id="xpDel">${icon('trash-2', 17)}Remove</button>` : '<button class="btn ghost" id="xpCancel">Cancel</button>'}<button class="btn primary" id="xpSave">${p ? 'Save' : 'Add'}</button></div>`,
+  sheet => {
+    const inp = $('#xpName', sheet); setTimeout(() => inp.focus(), 250);
+    const c = $('#xpCancel', sheet); if (c) c.onclick = () => back();
+    inp.onkeydown = e => { if (e.key === 'Enter') $('#xpSave', sheet).click(); };
+    $('#xpSave', sheet).onclick = async () => {
+      const n = inp.value.trim().slice(0, 40); if (!n) { inp.focus(); toast('Type a name'); return; }
+      if (sp.people.some(x => x !== p && x.name.toLowerCase() === n.toLowerCase())) { toast(`${n} is already in the group`); return; }
+      if (p) p.name = n; else sp.people.push({ id: DB.uid(), name: n, created: Date.now() });
+      await saveSplit(t); await back(); toast(p ? 'Saved' : `${n} added`); renderTrip(t.id);
+    };
+    const del = $('#xpDel', sheet);
+    if (del) del.onclick = async () => {
+      if (used) { toast(`${p.name} is in some expenses or payments — remove those first`, 3500); return; }
+      if (!confirm(`Remove ${p.name} from the group?`)) return;
+      sp.people = sp.people.filter(x => x.id !== p.id); await saveSplit(t); await back(); toast('Removed'); renderTrip(t.id);
+    };
+  });
+}
+
+function openExpenseSheet(t, id) {
+  const sp = splitOf(t);
+  if (sp.people.length < 2) { toast('Add at least one person first'); openPersonSheet(t); return; }
+  const e = id ? sp.expenses.find(x => x.id === id) : null;
+  const st = e ? { ...e, split: [...e.split] } : { desc: '', amount: 0, currency: defCur(t), paidBy: SM.ME, split: sp.people.map(p => p.id), at: Date.now() };
+  openSheet(`<h3>${e ? 'Edit expense' : 'Add expense'}</h3>
+    <label class="lbl" for="xDesc">What for</label><input class="input" id="xDesc" maxlength="80" placeholder="e.g. Dinner in Puerto Natales" value="${esc(st.desc)}">
+    <div class="two"><div><label class="lbl" for="xAmt">Amount</label><input class="input" id="xAmt" inputmode="decimal" placeholder="0" value="${st.amount ? SM.fromMinor(st.amount, st.currency) : ''}"></div>
+      <div><label class="lbl" for="xCur">Currency</label><select class="input" id="xCur">${curOpts(t, st.currency)}</select></div></div>
+    <div class="two"><div><label class="lbl" for="xPaid">Paid by</label><select class="input" id="xPaid">${peopleOpts(sp, st.paidBy)}</select></div>
+      <div><label class="lbl" for="xDate">Date</label><input class="input" id="xDate" type="date" value="${localDate(st.at)}"></div></div>
+    <div class="lblrow"><span class="lbl">Split with</span><button type="button" class="linkbtn" id="xAll">Everyone</button></div>
+    <div class="xsplit" id="xSplit"></div><p class="sub" id="xSplitHint" style="margin-top:6px"></p>
+    <div class="actions">${e ? `<button class="btn danger" id="xDel">${icon('trash-2', 17)}Delete</button>` : '<button class="btn ghost" id="xCancel">Cancel</button>'}<button class="btn primary" id="xSave">${e ? 'Save' : 'Add expense'}</button></div>`,
+  sheet => {
+    const amtEl = $('#xAmt', sheet), curEl = $('#xCur', sheet);
+    const paint = () => {
+      const c = curEl.value, amt = SM.toMinor(SM.parseAmount(amtEl.value), c);
+      const sel = st.split.filter(x => sp.people.some(p => p.id === x)), sh = sel.length && amt ? SM.shares(amt, sel) : {};
+      $('#xSplit', sheet).innerHTML = sp.people.map(p => `<button type="button" class="xs${sel.includes(p.id) ? ' on' : ''}" data-id="${p.id}"><span class="cb">${sel.includes(p.id) ? icon('check', 14, 3) : ''}</span>
+        <span class="xsn">${esc(p.id === SM.ME ? 'You' : p.name)}</span><span class="xsv">${sh[p.id] != null ? SM.fmt(sh[p.id], c) : ''}</span></button>`).join('');
+      $('#xSplitHint', sheet).textContent = sel.length ? `Split equally between ${sel.length}` : 'Pick at least one person';
+      $$('#xSplit .xs', sheet).forEach(b => b.onclick = () => { const i = st.split.indexOf(b.dataset.id); i >= 0 ? st.split.splice(i, 1) : st.split.push(b.dataset.id); paint(); });
+    };
+    paint(); amtEl.oninput = paint; curEl.onchange = paint;
+    $('#xAll', sheet).onclick = () => { st.split = sp.people.map(p => p.id); paint(); };
+    if (!e) setTimeout(() => $('#xDesc', sheet).focus(), 250);
+    const c = $('#xCancel', sheet); if (c) c.onclick = () => back();
+    $('#xSave', sheet).onclick = async () => {
+      const desc = $('#xDesc', sheet).value.trim(), cur = curEl.value, amt = SM.toMinor(SM.parseAmount(amtEl.value), cur);
+      const split = st.split.filter(x => sp.people.some(p => p.id === x));
+      if (!desc) { $('#xDesc', sheet).focus(); toast('What was it for?'); return; }
+      if (!(amt > 0)) { amtEl.focus(); toast('Enter the amount'); return; }
+      if (!split.length) { toast('Pick who shares this cost'); return; }
+      const d = $('#xDate', sheet).value, base = new Date(st.at);
+      const at = d ? new Date(`${d}T${String(base.getHours()).padStart(2, '0')}:${String(base.getMinutes()).padStart(2, '0')}:00`).getTime() : Date.now();
+      const rec = { desc: desc.slice(0, 80), amount: amt, currency: cur, paidBy: $('#xPaid', sheet).value, split, at };
+      if (e) Object.assign(e, rec); else sp.expenses.push({ id: DB.uid(), created: Date.now(), ...rec });
+      sp.lastCurrency = cur; store.set('vv-last-cur', cur);
+      await saveSplit(t); await back(); toast(e ? 'Expense updated' : 'Expense added'); renderTrip(t.id);
+    };
+    const del = $('#xDel', sheet);
+    if (del) del.onclick = async () => {
+      if (!confirm(`Delete “${e.desc}” (${SM.fmt(e.amount, e.currency)})?`)) return;
+      sp.expenses = sp.expenses.filter(x => x.id !== e.id); await saveSplit(t); await back(); toast('Expense deleted'); renderTrip(t.id);
+    };
+  });
+}
+
+function openPaymentSheet(t, id) {
+  const sp = splitOf(t);
+  if (sp.people.length < 2) { toast('Add at least one person first'); return; }
+  const p = id ? sp.payments.find(x => x.id === id) : null;
+  const plans = splitView(t).plans;
+  const sug = plans.find(s => s.from === SM.ME || s.to === SM.ME) || plans[0];
+  const st = p ? { ...p } : { from: sug ? sug.from : SM.ME, to: sug ? sug.to : sp.people.find(x => x.id !== SM.ME).id, amount: sug ? sug.amount : 0, currency: sug ? sug.c : defCur(t) };
+  openSheet(`<h3>${p ? 'Edit payment' : 'Settle up'}</h3>
+    ${!p && plans.length ? `<span class="lbl">Suggested</span><div class="qp" id="xSug">${plans.map((s, i) => `<button type="button" data-i="${i}" class="${s === sug ? 'on' : ''}">${esc(pName(sp, s.from))} → ${esc(pName(sp, s.to))} · ${SM.fmt(s.amount, s.c)}</button>`).join('')}</div>` : ''}
+    <div class="two"><div><label class="lbl" for="xFrom">From</label><select class="input" id="xFrom">${peopleOpts(sp, st.from)}</select></div>
+      <div><label class="lbl" for="xTo">Paid to</label><select class="input" id="xTo">${peopleOpts(sp, st.to)}</select></div></div>
+    <div class="two"><div><label class="lbl" for="xPayAmt">Amount</label><input class="input" id="xPayAmt" inputmode="decimal" value="${st.amount ? SM.fromMinor(st.amount, st.currency) : ''}"></div>
+      <div><label class="lbl" for="xPayCur">Currency</label><select class="input" id="xPayCur">${curOpts(t, st.currency)}</select></div></div>
+    <div class="actions">${p ? `<button class="btn danger" id="xPayDel">${icon('trash-2', 17)}Delete</button>` : '<button class="btn ghost" id="xPayCancel">Cancel</button>'}<button class="btn primary" id="xPaySave">${p ? 'Save' : 'Record payment'}</button></div>`,
+  sheet => {
+    $$('#xSug button', sheet).forEach(b => b.onclick = () => {
+      const s = plans[+b.dataset.i]; $$('#xSug button', sheet).forEach(x => x.classList.toggle('on', x === b));
+      $('#xFrom', sheet).value = s.from; $('#xTo', sheet).value = s.to; $('#xPayCur', sheet).innerHTML = curOpts(t, s.c); $('#xPayAmt', sheet).value = SM.fromMinor(s.amount, s.c);
+    });
+    const c = $('#xPayCancel', sheet); if (c) c.onclick = () => back();
+    $('#xPaySave', sheet).onclick = async () => {
+      const from = $('#xFrom', sheet).value, to = $('#xTo', sheet).value, cur = $('#xPayCur', sheet).value, amt = SM.toMinor(SM.parseAmount($('#xPayAmt', sheet).value), cur);
+      if (from === to) { toast('Pick two different people'); return; }
+      if (!(amt > 0)) { toast('Enter the amount'); return; }
+      if (p) Object.assign(p, { from, to, amount: amt, currency: cur }); else sp.payments.push({ id: DB.uid(), from, to, amount: amt, currency: cur, at: Date.now(), created: Date.now() });
+      await saveSplit(t); await back(); toast('Payment recorded'); renderTrip(t.id);
+    };
+    const del = $('#xPayDel', sheet);
+    if (del) del.onclick = async () => { if (!confirm('Delete this payment?')) return; sp.payments = sp.payments.filter(x => x.id !== p.id); await saveSplit(t); await back(); toast('Payment deleted'); renderTrip(t.id); };
+  });
+}
+
+function openRatesSheet(t) {
+  const sp = splitOf(t), v = splitView(t);
+  const list = [...new Set([...v.usedCurs, ...(sp.showIn !== 'asis' ? [sp.showIn] : []), tripCur(t), 'QAR'].filter(Boolean))].filter(c => c !== 'USD');
+  const fmtR = r => r ? +r.toFixed(r < 10 ? 4 : 2) : '';
+  openSheet(`<h3>Exchange rates</h3>
+    <p class="sub">${fx ? `Official rates from ${fmtDate(localDate(fx.updated), { year: 1 })} (${esc(fx.source || '')}). Type your own rate, e.g. what your card charged, to use it instead.` : 'No rates downloaded yet. Tap Update when you have signal, or type rates yourself.'}</p>
+    <div id="xRateList">${list.map(c => `<label class="xrate"><span>1 USD =</span><input class="input" inputmode="decimal" data-c="${c}" value="${fmtR(rateOf(c))}" placeholder="?"><b>${c}</b>
+      ${fxMine[c] ? `<button type="button" class="linkbtn" data-reset="${c}">use official</button>` : '<span class="sub">official</span>'}</label>`).join('')}</div>
+    <div class="actions"><button class="btn ghost" id="xRateUpd">${icon('refresh-cw', 17)}Update</button><button class="btn primary" id="xRateSave">Save</button></div>`,
+  sheet => {
+    $$('[data-reset]', sheet).forEach(b => b.onclick = async () => { delete fxMine[b.dataset.reset]; store.set('vv-fx-mine', JSON.stringify(fxMine)); await back(); openRatesSheet(t); renderTrip(t.id); });
+    $('#xRateUpd', sheet).onclick = async e => {
+      if (!navigator.onLine) { toast('No signal — try again when you\'re online'); return; }
+      const btn = e.currentTarget; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Updating…';
+      const ok = await refreshRates(true);
+      toast(ok ? 'Rates updated' : 'Could not update rates right now', 3000);
+      await back(); openRatesSheet(t); renderTrip(t.id);
+    };
+    $('#xRateSave', sheet).onclick = async () => {
+      for (const inp of $$('#xRateList input', sheet)) {
+        const c = inp.dataset.c, val = SM.parseAmount(inp.value), official = fx && fx.rates && fx.rates[c];
+        if (val > 0 && (!official || Math.abs(val - official) / official > 0.0005)) fxMine[c] = val;
+        else if (!(val > 0) && !official) delete fxMine[c];
+      }
+      store.set('vv-fx-mine', JSON.stringify(fxMine));
+      await back(); toast('Rates saved'); renderTrip(t.id);
+    };
   });
 }
 
@@ -1149,7 +1428,7 @@ function openTripSheet(trip) {
     if (isNew) { $('#tCancel', sheet).onclick = () => back(); setTimeout(() => $('#tDest', sheet).focus(), 250); }
     else $('#tDel', sheet).onclick = async () => {
       const cur = await DB.getTrip(t.id);
-      const n = (await DB.docsFor(t.id)).length + (cur.noteItems || []).length + (cur.todos || []).length + packStats(cur).total;
+      const n = (await DB.docsFor(t.id)).length + (cur.noteItems || []).length + (cur.todos || []).length + packStats(cur).total + (hasSplit(cur) ? 1 : 0);
       if (n) { alert(`This trip still has documents, notes or tasks.\n\nUse “End trip” to back them up as a zip first, then delete.`); return; }
       if (!confirm(`Delete the empty trip “${t.destination}”?`)) return;
       await DB.deleteTrip(t.id); await back(); toast('Trip deleted'); navigate('/', true);
@@ -1183,8 +1462,9 @@ async function openEndTrip(t) {
   const used = CATS.filter(c => docs.some(d => d.category === c.id));
   const name = ZipIO.backupName(t) + '.zip';
   const nNotes = (t.noteItems || []).length, nTodo = (t.todos || []).length, nPack = packStats(t).total;
-  const keep = docs.length + nNotes + nTodo + nPack > 0;
-  const tree = keep ? used.map(c => `  ├ ${c.folder}/  (${docs.filter(d => d.category === c.id).length})`).join('\n') + (nTodo ? `\n  ├ ToDo.txt  (${nTodo})` : '') + (nPack ? `\n  ├ Packing.txt  (${nPack})` : '') + (nNotes ? `\n  ├ Notes.txt  (${nNotes})` : '') + '\n  └ trip.json' : '';
+  const nSplit = t.split ? (t.split.expenses || []).length + (t.split.payments || []).length : 0;
+  const keep = docs.length + nNotes + nTodo + nPack + nSplit > 0 || hasSplit(t);
+  const tree = keep ? used.map(c => `  ├ ${c.folder}/  (${docs.filter(d => d.category === c.id).length})`).join('\n') + (nTodo ? `\n  ├ ToDo.txt  (${nTodo})` : '') + (nPack ? `\n  ├ Packing.txt  (${nPack})` : '') + (nSplit ? `\n  ├ Split.txt  (${nSplit})` : '') + (nNotes ? `\n  ├ Notes.txt  (${nNotes})` : '') + '\n  └ trip.json' : '';
   openSheet(`
     <h3>End trip · ${esc(t.destination)} ${flag(t.country)}</h3>
     <div class="summary"><div><b>${docs.length}</b><span>DOCS</span></div><div><b>${nTodo}</b><span>TASKS</span></div><div><b>${nNotes}</b><span>NOTES</span></div><div><b>${fmtSize(size)}</b><span>SIZE</span></div></div>

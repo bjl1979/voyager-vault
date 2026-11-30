@@ -38,6 +38,8 @@ const ZipIO = {
         (x.remindAt ? `  (remind ${x.remindAt.replace('T', ' ')})` : '') +
         (x.details ? `\n    ${x.details}` : '')).join('\n') + '\n');
     }
+    const sp = trip.split;
+    if (sp && ((sp.expenses || []).length || (sp.payments || []).length) && typeof SplitMath !== 'undefined') root.file('Split.txt', SplitMath.summaryText(sp, trip.destination));
     const secs = (trip.carry && trip.carry.sections) || [];
     if (secs.some(s => s.items.length)) {
       root.file('Packing.txt', `Things to carry – ${trip.destination}\n` + secs.map(s => `\n${s.name.toUpperCase()}\n` +
