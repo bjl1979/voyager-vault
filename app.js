@@ -1,6 +1,6 @@
 /* Voyager Vault – offline travel document folders (all data stays on this device) */
 'use strict';
-const APP_VERSION = '2.5.0';
+const APP_VERSION = '2.5.1';
 
 const CATS = [
   { id: 'passport',  label: 'Passport / ID',  short: 'Passport',  folder: 'Passport_ID',  ic: 'book-user', c1: '#818CF8', c2: '#6366F1' },
@@ -445,7 +445,7 @@ const TABS = [
   { id: 'essentials', label: 'Essentials', ic: 'star' },
   { id: 'todo', label: 'To-Do', ic: 'list-checks' },
   { id: 'pack', label: 'Pack', ic: 'luggage' },
-  { id: 'split', label: 'Split', ic: 'wallet' },
+  { id: 'split', label: 'SplitPal', ic: 'wallet' },
   { id: 'notes', label: 'Notes', ic: 'notebook-pen' },
   { id: 'folders', label: 'Folders', ic: 'folder-open' },
 ];
@@ -889,7 +889,7 @@ function splitHTML(t) {
   const v = splitView(t), sp = v.sp, F = SM.fmt;
   const others = sp.people.filter(p => p.id !== SM.ME);
   if (!others.length && !sp.expenses.length) {
-    return `<div class="empty"><div class="bigic">${icon('wallet', 44, 1.6)}</div><h3>Split costs with your group</h3>
+    return `<div class="empty"><div class="bigic">${icon('wallet', 44, 1.6)}</div><h3>SplitPal: split costs with your group</h3>
       <p>Add the people you're sharing costs with, then log who paid for what. Voyager Vault works out who owes whom, with the fewest payments.</p>
       <button class="btn primary" style="display:inline-flex;margin-top:14px" data-xs="person">${icon('user-plus', 18)}Add a person</button>
       <p class="sub" style="margin-top:14px">They're just names in your app — nobody gets a message.</p></div>`;
@@ -1464,7 +1464,7 @@ async function openEndTrip(t) {
   const nNotes = (t.noteItems || []).length, nTodo = (t.todos || []).length, nPack = packStats(t).total;
   const nSplit = t.split ? (t.split.expenses || []).length + (t.split.payments || []).length : 0;
   const keep = docs.length + nNotes + nTodo + nPack + nSplit > 0 || hasSplit(t);
-  const tree = keep ? used.map(c => `  ├ ${c.folder}/  (${docs.filter(d => d.category === c.id).length})`).join('\n') + (nTodo ? `\n  ├ ToDo.txt  (${nTodo})` : '') + (nPack ? `\n  ├ Packing.txt  (${nPack})` : '') + (nSplit ? `\n  ├ Split.txt  (${nSplit})` : '') + (nNotes ? `\n  ├ Notes.txt  (${nNotes})` : '') + '\n  └ trip.json' : '';
+  const tree = keep ? used.map(c => `  ├ ${c.folder}/  (${docs.filter(d => d.category === c.id).length})`).join('\n') + (nTodo ? `\n  ├ ToDo.txt  (${nTodo})` : '') + (nPack ? `\n  ├ Packing.txt  (${nPack})` : '') + (nSplit ? `\n  ├ SplitPal.txt  (${nSplit})` : '') + (nNotes ? `\n  ├ Notes.txt  (${nNotes})` : '') + '\n  └ trip.json' : '';
   openSheet(`
     <h3>End trip · ${esc(t.destination)} ${flag(t.country)}</h3>
     <div class="summary"><div><b>${docs.length}</b><span>DOCS</span></div><div><b>${nTodo}</b><span>TASKS</span></div><div><b>${nNotes}</b><span>NOTES</span></div><div><b>${fmtSize(size)}</b><span>SIZE</span></div></div>

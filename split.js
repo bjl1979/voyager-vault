@@ -106,7 +106,7 @@
     summaryText(sp, title) {
       const name = id => id === ME ? 'You' : ((sp.people || []).find(p => p.id === id) || {}).name || 'Someone';
       const date = at => new Date(at).toISOString().slice(0, 10);
-      const L = [`Split – ${title}`, '', 'PEOPLE', ...(sp.people || []).map(p => `  ${name(p.id)}`), '', 'EXPENSES'];
+      const L = [`SplitPal – ${title}`, '', 'PEOPLE', ...(sp.people || []).map(p => `  ${name(p.id)}`), '', 'EXPENSES'];
       for (const e of [...(sp.expenses || [])].sort((a, b) => a.at - b.at))
         L.push(`  ${date(e.at)}  ${e.desc}  ${S.fmt(e.amount, e.currency)}  paid by ${name(e.paidBy)}  split with ${e.split.map(name).join(', ')}`);
       if ((sp.payments || []).length) { L.push('', 'PAYMENTS'); for (const p of sp.payments) L.push(`  ${date(p.at)}  ${name(p.from)} paid ${name(p.to)}  ${S.fmt(p.amount, p.currency)}`); }
