@@ -1,6 +1,6 @@
 /* Voyager Vault – offline travel document folders (all data stays on this device) */
 'use strict';
-const APP_VERSION = '2.5.1';
+const APP_VERSION = '2.6.0';
 
 const CATS = [
   { id: 'passport',  label: 'Passport / ID',  short: 'Passport',  folder: 'Passport_ID',  ic: 'book-user', c1: '#818CF8', c2: '#6366F1' },
@@ -30,7 +30,7 @@ const NOTE_TOPICS = [
 const topicOf = k => NOTE_TOPICS.find(n => n.k === k) || { ic: 'notebook-text', col: '#8DC5FF' };
 const splitText = t => t.split ? [...(t.split.people || []).map(p => p.name), ...(t.split.expenses || []).map(e => e.desc)].join(' ') : '';
 const packText = t => ((t.carry && t.carry.sections) || []).map(s => s.name + ' ' + s.items.map(i => i.text).join(' ')).join(' ');
-const noteText = t => splitText(t) + ' ' + packText(t) + ' ' + (t.noteItems || []).map(n => `${n.topic || ''} ${n.text}`).join(' ') + ' ' + (t.todos || []).map(x => `${x.title} ${x.details || ''}`).join(' ');
+const noteText = t => planText(t) + ' ' + splitText(t) + ' ' + packText(t) + ' ' + (t.noteItems || []).map(n => `${n.topic || ''} ${n.text}`).join(' ') + ' ' + (t.todos || []).map(x => `${x.title} ${x.details || ''}`).join(' ');
 const PRIO = { urgent: { label: 'Urgent', ic: 'siren' }, normal: { label: 'Normal', ic: 'bell' }, delayed: { label: 'Delayed', ic: 'circle-pause' } };
 const openUrgent = t => (t.todos || []).filter(x => !x.done && x.priority === 'urgent').length;
 const collapsed = (() => { try { return JSON.parse(localStorage.getItem('vv-collapse') || '{}'); } catch { return {}; } })();
@@ -324,7 +324,7 @@ async function makeThumb(blob, type) {
 const thumbHTML = d => d.thumb ? `<img src="${d.thumb}" alt="">` : (d.type === 'application/pdf' ? 'PDF' : 'FILE');
 
 /* ---------------- offline status ---------------- */
-const OFFLINE_FILES = 20;
+const OFFLINE_FILES = 21;
 async function offlineStatus() {
   if (Native.isApp) return { supported: true, active: true, files: OFFLINE_FILES, shell: true, cache: 'built into the Android app', app: true };
   const st = { supported: 'serviceWorker' in navigator && 'caches' in window && location.protocol !== 'file:', active: false, files: 0, shell: false, cache: '' };
@@ -443,6 +443,7 @@ let currentTrip = null;
 
 const TABS = [
   { id: 'essentials', label: 'Essentials', ic: 'star' },
+  { id: 'plan', label: 'Plan', ic: 'map' },
   { id: 'todo', label: 'To-Do', ic: 'list-checks' },
   { id: 'pack', label: 'Pack', ic: 'luggage' },
   { id: 'split', label: 'SplitPal', ic: 'wallet' },
@@ -487,6 +488,7 @@ async function renderTrip(id, tabArg) {
     todo: nU ? `<span class="bdg red">${nU}</span>` : openT.length ? `<span class="bdg">${openT.length}</span>` : '',
     notes: notes.length ? `<span class="bdg">${notes.length}</span>` : '',
     split: splitBadge(t),
+    plan: t.plan && t.plan.bookings && t.plan.bookings.length ? `<span class="bdg">${t.plan.bookings.length}</span>` : '',
     pack: (() => { const c = packStats(t); return c.total ? (c.left ? `<span class="bdg">${c.left}</span>` : `<span class="bdg ok">${icon('check', 10, 3.5)}</span>`) : ''; })(),
     folders: docs.length ? `<span class="bdg">${docs.length}</span>` : '' };
   const tabsHTML = `<nav class="tabs" role="tablist">${TABS.map(x => `<button class="tab ${x.id === tab ? 'on' : ''}" role="tab" aria-selected="${x.id === tab}" data-tab="${x.id}">
@@ -501,6 +503,7 @@ async function renderTrip(id, tabArg) {
       <button data-tab="folders"><span class="gi blue">${icon('file-text', 17)}</span><span class="gt"><b>${docs.length}</b><span>DOCS</span></span></button>
       <div><span class="gi amber">${icon('calendar-days', 17)}</span><span class="gt"><b>${third.v}</b><span>${third.l}</span></span></div></div>`;
     const nextU = openT.filter(x => x.priority === 'urgent').map(x => ({ x, at: Reminders.times(t, x, Date.now(), { quiet: Native.quiet() })[0] })).sort((p, q) => (p.at || 9e15) - (q.at || 9e15))[0];
+    body += nextUpHTML(t);
     if (nextU) body += `<button class="nextalarm" data-tab="todo">${icon('siren', 16, 2.3)}<span><b>${esc(nextU.x.title)}</b>${nextU.at ? `Next alarm ${Reminders.fmt(nextU.at)}` : 'Urgent · no alarm time'}</span>${icon('chevron-right', 16)}</button>`;
     if (pinned.length) {
       body += `<div class="ess2">${pinned.map(d => `<button class="t" data-view="${d.id}"><div class="th">${d.thumb ? `<img src="${d.thumb}" alt="">` : `<span class="noth">${icon(cat(d.category).ic, 40, 1.6)}</span>`}</div>
@@ -518,6 +521,8 @@ async function renderTrip(id, tabArg) {
     body += await packHTML(t);
   } else if (tab === 'split') {
     body += splitHTML(t);
+  } else if (tab === 'plan') {
+    body += planHTML(t, docs);
   } else if (tab === 'notes') {
     body += notes.length ? `<div class="notes-card">${notes.map(noteRow).join('')}</div>`
       : `<div class="empty"><div class="bigic">${icon('notebook-pen', 44, 1.6)}</div><h3>Things to remember</h3><p>Which SIM to buy, the currency, taxi apps, emergency numbers, the embassy address…</p></div>`;
@@ -543,6 +548,7 @@ async function renderTrip(id, tabArg) {
   const bars = {
     todo: `<button class="btn primary" data-act="todo">${icon('plus', 19, 2.4)}Add task</button>`,
     notes: `<button class="btn primary" data-act="note">${icon('plus', 19, 2.4)}Add note</button>`,
+    plan: `<button class="btn ghost" data-pl="newplace">${icon('map-pin', 18)}Place</button><button class="btn ghost" data-pl="newstop">${icon('plus', 18, 2.4)}Stop</button><button class="btn primary" data-pl="newbk">${icon('ticket', 18)}Booking</button>`,
     split: hasSplit(t) ? `<button class="btn ghost" data-xs="settle">${icon('hand-coins', 18)}Settle up</button><button class="btn primary" data-xs="add">${icon('plus', 19, 2.4)}Add expense</button>` : `<button class="btn primary" data-xs="person">${icon('user-plus', 18)}Add a person</button>`,
     pack: packMode(t) === 'home' && packStats(t).total
       ? `<button class="btn ghost" data-act="packreset">${icon('rotate-ccw', 18)}Reset return check</button>`
@@ -566,6 +572,8 @@ async function renderTrip(id, tabArg) {
     const b = e.target.closest('button'); if (!b) return;
     const d = b.dataset;
     if (d.tab) { if (d.tab !== tab) switchTab(id, d.tab); }
+    else if (d.copy) copyText(d.copy);
+    else if (d.pl) planAction(t, d.pl, d);
     else if (d.act === 'home') navigate('/');
     else if (d.act === 'edit') openTripSheet(t);
     else if (d.act === 'end') openEndTrip(t);
@@ -594,6 +602,7 @@ async function renderTrip(id, tabArg) {
   wirePackInputs(t);
   if (tab === 'todo' || tab === 'pack') wireListSearch(t.id, tab);
   if (tab === 'split') wireSplit(t);
+  if (tab === 'plan') scrollToToday(t);
 
   // swipe left / right to change tab
   const pane = $('.tabbody', app);
@@ -818,6 +827,224 @@ async function openCopyPackSheet(t) {
       c.mode = 'going';
       await savePack(t); await back(); toast(`✔ Copied ${added} items from ${src.destination}`); renderTrip(t.id);
     });
+  });
+}
+
+/* ---------------- Plan: bookings, day by day, places (all on the trip record, offline) ---------------- */
+const PK = window.PlanKit;
+const planOf = t => { const p = (t.plan = t.plan || PK.empty()); p.bookings = p.bookings || []; p.stops = p.stops || []; p.places = p.places || []; return p; };
+const planText = t => t.plan ? [...(t.plan.bookings || []).map(b => `${b.title} ${b.conf || ''} ${b.address || ''}`), ...(t.plan.stops || []).map(s => `${s.title} ${s.address || ''} ${s.notes || ''}`), ...(t.plan.places || []).map(p => `${p.name} ${p.address || ''}`)].join(' ') : '';
+const planFold = {}, planScrolled = {};
+const nowLocal = () => { const n = new Date(); return `${todayStr()}T${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')}`; };
+const fmtDT = dt => dt ? `${fmtDate(PK.day(dt), { weekday: 1 })}${PK.time(dt) ? ' · ' + PK.time(dt) : ''}` : '';
+async function copyText(s) {
+  try { await navigator.clipboard.writeText(s); }
+  catch { const ta = document.createElement('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); } catch { } ta.remove(); }
+  toast(`Copied ${s}`);
+}
+function openExternal(url) {
+  if (!url) return;
+  if (Native.isApp) Native.openUrl(url).catch(() => toast('No app on this phone can open that'));
+  else window.open(url, '_blank', 'noopener');
+}
+const telUrl = ph => 'tel:' + String(ph).replace(/[^\d+]/g, '');
+function bookingWhen(b) {
+  if (!b.start) return '';
+  if (b.type === 'hotel' || b.type === 'car') return `${b.type === 'hotel' ? 'Check-in' : 'Pick-up'} ${fmtDT(b.start).replace(' · ', ' ')}${b.end ? ` · ${b.type === 'hotel' ? 'out' : 'return'} ${fmtDT(b.end).replace(' · ', ' ')}` : ''}`;
+  if (!b.end) return fmtDT(b.start);
+  return PK.day(b.end) === PK.day(b.start) ? `${fmtDT(b.start)} → ${PK.time(b.end)}` : `${fmtDT(b.start)} → ${fmtDT(b.end)}`;
+}
+const docChip = (docs, id) => { const d = id && docs.find(x => x.id === id); return d ? `<button class="chipbtn" data-view="${d.id}">${icon('file-text', 13, 2.3)}${esc(d.title)}</button>` : ''; };
+const confChip = c => c ? `<button class="chipbtn conf" data-copy="${esc(c)}" aria-label="Copy ${esc(c)}">${icon('copy', 13, 2.3)}${esc(c)}</button>` : '';
+const mapChip = (url, label = 'Map', ic = 'navigation') => url ? `<button class="chipbtn" data-pl="open" data-url="${esc(url)}">${icon(ic, 13, 2.3)}${label}</button>` : '';
+
+function bookingCard(b, docs) {
+  const T = PK.TYPES[b.type] || PK.TYPES.other;
+  const chips = confChip(b.conf) + mapChip(b.address && PK.mapsUrl('', b.address), 'Map', 'map-pin') + (b.phone ? mapChip(telUrl(b.phone), 'Call', 'phone') : '') + docChip(docs, b.docId);
+  return `<div class="bk ty-${b.type}"><span class="bki">${icon(T.ic, 21)}</span><div class="bkb">
+    <button class="bkhit" data-pl="bk" data-id="${b.id}"><div class="bkt">${esc(b.title)}</div>${b.start ? `<div class="bkw">${esc(bookingWhen(b))}</div>` : ''}</button>
+    ${chips ? `<div class="bkm">${chips}</div>` : ''}</div></div>`;
+}
+function planItem(it, p, docs) {
+  if (it.kind === 'b') {
+    const b = it.b, T = PK.TYPES[b.type] || PK.TYPES.other;
+    const sub = [b.conf, it.edge === 'start' && b.type === 'flight' && b.end ? 'arrives ' + PK.time(b.end) : '', b.address].filter(Boolean).join(' · ');
+    return `<div class="st bkst"><span class="tm">${it.time || ''}</span><span class="dot"></span><div class="sb">
+      <button class="sth" data-pl="bk" data-id="${b.id}"><b>${icon(T.ic, 15)}${esc(it.label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>
+      ${b.address ? `<div class="bkm">${mapChip(PK.mapsUrl('', b.address), 'Map', 'map-pin')}</div>` : ''}</div></div>`;
+  }
+  const s = it.s, place = s.placeId && p.places.find(x => x.id === s.placeId);
+  const url = place ? PK.mapsUrl(place.name, place.address, place.url) : PK.mapsUrl('', s.address);
+  const sub = [s.address && s.address !== s.title ? s.address : '', s.notes].filter(Boolean).join(' · ');
+  const chips = docChip(docs, s.docId) + mapChip(url);
+  return `<div class="st"><span class="tm">${s.time || ''}</span><span class="dot"></span><div class="sb">
+    <button class="sth" data-pl="stop" data-id="${s.id}"><b>${esc(s.title)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>
+    ${chips ? `<div class="bkm">${chips}</div>` : ''}</div></div>`;
+}
+
+function planHTML(t, docs) {
+  const p = planOf(t), today_ = todayStr(), first = t.start ? dayNum(t.start) : null, last = t.end ? dayNum(t.end) : first;
+  const fold = (planFold[t.id] = planFold[t.id] || {});
+  let h = '';
+  const bs = PK.sortBookings(p.bookings);
+  h += `<div class="section"><span class="xsh">${icon('ticket', 14, 2.3)}BOOKINGS</span>${bs.length ? `<b>${bs.length}</b>` : ''}</div>`;
+  h += bs.length ? bs.map(b => bookingCard(b, docs)).join('')
+    : `<button class="empty-note" data-pl="newbk"><b>${icon('plus', 15, 2.4)} Add a booking</b><span>Flights, hotels, car hire, tours and trains, with the confirmation number one tap away.</span></button>`;
+  const days = PK.planDays(t, p);
+  h += `<div class="section"><span class="xsh">${icon('calendar-days', 14, 2.3)}DAY BY DAY</span>${days.length ? `<b>${days.length} ${days.length === 1 ? 'day' : 'days'}</b>` : ''}</div>`;
+  if (!days.length) h += `<button class="empty-note" data-act="edit"><b>${icon('calendar-days', 15, 2.3)} Add your trip dates</b><span>Tap here to set the dates, and each day gets its own plan.</span></button>`;
+  for (const d of days) {
+    const items = PK.dayItems(p, d), n = first != null ? dayNum(d) - first + 1 : 0;
+    const inTrip = n >= 1 && (last == null || dayNum(d) <= last);
+    const past = d < today_, isToday = d === today_;
+    const open = fold[d] != null ? fold[d] : !past;
+    const nb = items.filter(x => x.kind === 'b').length, ns = items.length - nb;
+    const cnt = !items.length ? 'nothing planned' : !ns ? `${nb} booking${nb > 1 ? 's' : ''}` : !nb ? `${ns} stop${ns > 1 ? 's' : ''}` : `${items.length} items`;
+    h += `<div class="day${isToday ? ' today' : ''}${past ? ' past' : ''}" data-day="${d}">
+      <button class="dayh" data-pl="day" data-day="${d}"><span class="dn">${inTrip ? 'Day ' + n : ''}</span><span class="dd">${fmtDate(d, { weekday: 1, year: d.slice(0, 4) !== String(new Date().getFullYear()) && !inTrip ? 1 : 0 })}${isToday ? '<span class="tpill">TODAY</span>' : ''}</span><span class="dc">${cnt}</span>${icon('chevron-down', 16, 2.2, open ? '' : 'closed')}</button>
+      ${open ? `<div class="tl">${items.map(it => planItem(it, p, docs)).join('')}
+        <button class="addstop" data-pl="newstop" data-day="${d}">${icon('plus', 15, 2.4)}Add stop</button></div>` : ''}</div>`;
+  }
+  h += `<div class="section"><span class="xsh">${icon('map-pin', 14, 2.3)}PLACES TO VISIT</span>${p.places.length ? `<b>${p.places.length}</b>` : ''}</div>`;
+  h += p.places.length ? `<div class="xcard">${p.places.map(pl => {
+    const K = PK.KINDS[pl.kind] || PK.KINDS.other, sub = [K.label, pl.address, pl.notes].filter(Boolean).join(' · ');
+    return `<div class="pl"><span class="pli">${icon(K.ic, 17)}</span><div class="plb"><button class="plh" data-pl="place" data-id="${pl.id}"><b>${esc(pl.name)}</b><small>${esc(sub)}</small></button>
+      <div class="bkm">${mapChip(PK.mapsUrl(pl.name, pl.address, pl.url))}<button class="chipbtn" data-pl="plday" data-id="${pl.id}">${icon('calendar-days', 13, 2.3)}Add to day</button></div></div></div>`;
+  }).join('')}</div>` : `<button class="empty-note" data-pl="newplace"><b>${icon('plus', 15, 2.4)} Save a place</b><span>Lodges, hides, viewpoints, restaurants… open any of them in Google Maps, or add it to a day.</span></button>`;
+  h += `<p class="hintpin">${icon('pin', 13)}Map opens Google Maps. Download the area in Maps before you go and it works offline too.</p>`;
+  return h;
+}
+
+function nextUpHTML(t) {
+  if (!t.plan || !(t.plan.bookings || []).length || status(t).key === 'done') return '';
+  const ev = PK.nextEvent(t.plan, nowLocal()); if (!ev) return '';
+  const T = PK.TYPES[ev.b.type] || PK.TYPES.other;
+  const mins = ev.time ? Math.round((new Date(ev.at) - Date.now()) / 6e4) : null;
+  const tom = dayNum(ev.day) - today() === 1;
+  const when = mins != null && mins >= 0 && mins < 12 * 60 ? `in ${mins >= 60 ? Math.floor(mins / 60) + ' h ' : ''}${mins % 60} min`
+    : ev.day === todayStr() ? 'today' : tom ? 'tomorrow' : dayNum(ev.day) - today() < 7 ? `in ${dayNum(ev.day) - today()} days` : fmtDate(ev.day, {});
+  return `<div class="nextup"><span class="bki">${icon(T.ic, 21)}</span><button class="nb" data-tab="plan"><div class="nk">Next up · ${when}</div><div class="nt">${esc(ev.label)}</div><div class="nw">${esc(fmtDT(ev.at))}${ev.b.address ? ' · ' + esc(ev.b.address) : ''}</div></button>${confChip(ev.b.conf)}</div>`;
+}
+
+function planAction(t, act, d) {
+  const id = d.id;
+  if (act === 'open') openExternal(d.url);
+  else if (act === 'bk') openBookingSheet(t, id);
+  else if (act === 'newbk') openBookingSheet(t);
+  else if (act === 'stop') openStopSheet(t, { id });
+  else if (act === 'newstop') openStopSheet(t, { day: d.day });
+  else if (act === 'place') openPlaceSheet(t, id);
+  else if (act === 'newplace') openPlaceSheet(t);
+  else if (act === 'plday') openStopSheet(t, { placeId: id });
+  else if (act === 'day') {
+    const f = (planFold[t.id] = planFold[t.id] || {}), el = $(`.day[data-day="${d.day}"]`, app);
+    f[d.day] = !(el && el.querySelector('.tl')); renderTrip(t.id);
+  }
+}
+function scrollToToday(t) {
+  if (planScrolled[t.id]) return; planScrolled[t.id] = true;
+  const el = $('.day.today', app); if (!el) return;
+  const tabs = $('.tabs', app), off = (tabs ? tabs.offsetHeight : 0) + 12;
+  window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - off);
+}
+const savePlan = async t => { await DB.saveTrip(t); protectStorage(); };
+const docOptions = (docs, sel) => `<option value="">None</option>` + docs.map(d => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.title)}</option>`).join('');
+const pickerHTML = (map, sel, attr) => `<div class="typepick">${Object.entries(map).map(([k, v]) => `<button type="button" data-${attr}="${k}" class="${k === sel ? 'on' : ''}">${icon(v.ic, 20)}${v.label}</button>`).join('')}</div>`;
+const TITLE_HINT = { flight: 'e.g. QR 773 · Doha → Santiago', hotel: 'e.g. EcoCamp Patagonia', car: 'e.g. Car hire · Puerto Natales airport', tour: 'e.g. Puma tracking with guide', train: 'e.g. Train to Cusco', other: 'e.g. Ferry, bus, event' };
+
+async function openBookingSheet(t, id) {
+  const p = planOf(t), docs = await DB.docsFor(t.id), b = id ? p.bookings.find(x => x.id === id) : null;
+  if (id && !b) return;
+  const st = b ? { ...b } : { type: 'flight', title: '', start: t.start ? `${t.start}T12:00` : '', end: '', conf: '', phone: '', address: '', notes: '', docId: '' };
+  openSheet(`<h3>${b ? 'Booking' : 'Add booking'}</h3>
+    ${pickerHTML(PK.TYPES, st.type, 'ty')}
+    <label class="lbl" for="bTitle">Title</label><input class="input" id="bTitle" maxlength="90" value="${esc(st.title)}" placeholder="${TITLE_HINT[st.type]}">
+    <label class="lbl" for="bStart" id="bStartL"></label><input class="input" id="bStart" type="datetime-local" value="${st.start || ''}">
+    <label class="lbl" for="bEnd" id="bEndL"></label><input class="input" id="bEnd" type="datetime-local" value="${st.end || ''}">
+    <div class="two"><div><label class="lbl" for="bConf">Confirmation no.</label><input class="input mono" id="bConf" maxlength="40" value="${esc(st.conf || '')}" autocapitalize="characters" placeholder="optional"></div>
+      <div><label class="lbl" for="bPhone">Phone</label><input class="input" id="bPhone" type="tel" maxlength="30" value="${esc(st.phone || '')}" placeholder="optional"></div></div>
+    <label class="lbl" for="bAddr">Address / terminal</label><input class="input" id="bAddr" maxlength="160" value="${esc(st.address || '')}" placeholder="optional – opens in Maps">
+    <label class="lbl" for="bDoc">Linked document</label><select class="input" id="bDoc">${docOptions(docs, st.docId)}</select>
+    <label class="lbl" for="bNotes">Notes</label><textarea class="input" id="bNotes" rows="2" maxlength="400" placeholder="optional">${esc(st.notes || '')}</textarea>
+    <div class="actions">${b ? `<button class="btn danger" id="bDel">${icon('trash-2', 17)}Delete</button>` : '<button class="btn ghost" id="bCancel">Cancel</button>'}<button class="btn primary" id="bSave">${b ? 'Save' : 'Save booking'}</button></div>`,
+  sheet => {
+    const labels = () => { const T = PK.TYPES[st.type]; $('#bStartL', sheet).textContent = T.s; $('#bEndL', sheet).textContent = T.e; $('#bTitle', sheet).placeholder = TITLE_HINT[st.type]; };
+    labels();
+    $$('[data-ty]', sheet).forEach(x => x.onclick = () => { st.type = x.dataset.ty; $$('[data-ty]', sheet).forEach(y => y.classList.toggle('on', y === x)); labels(); });
+    if (!b) setTimeout(() => $('#bTitle', sheet).focus(), 250);
+    const c = $('#bCancel', sheet); if (c) c.onclick = () => back();
+    $('#bSave', sheet).onclick = async () => {
+      const title = $('#bTitle', sheet).value.trim(), start = $('#bStart', sheet).value, end = $('#bEnd', sheet).value;
+      if (!title) { $('#bTitle', sheet).focus(); toast('Give the booking a title'); return; }
+      if (start && end && end < start) { toast(`${PK.TYPES[st.type].e} is before ${PK.TYPES[st.type].s.toLowerCase()}`); return; }
+      const rec = { type: st.type, title, start, end, conf: $('#bConf', sheet).value.trim().toUpperCase(), phone: $('#bPhone', sheet).value.trim(), address: $('#bAddr', sheet).value.trim(), docId: $('#bDoc', sheet).value, notes: $('#bNotes', sheet).value.trim() };
+      if (b) Object.assign(b, rec); else p.bookings.push({ id: DB.uid(), created: Date.now(), ...rec });
+      await savePlan(t); await back(); toast(b ? 'Saved' : 'Booking added'); renderTrip(t.id);
+    };
+    const del = $('#bDel', sheet);
+    if (del) del.onclick = async () => { if (!confirm(`Delete “${b.title}”?`)) return; p.bookings = p.bookings.filter(x => x.id !== b.id); await savePlan(t); await back(); toast('Booking deleted'); renderTrip(t.id); };
+  });
+}
+
+async function openStopSheet(t, { id, day, placeId } = {}) {
+  const p = planOf(t), docs = await DB.docsFor(t.id), s = id ? p.stops.find(x => x.id === id) : null;
+  if (id && !s) return;
+  const place = placeId && p.places.find(x => x.id === placeId);
+  const td = todayStr(), inTrip = t.start && td >= t.start && td <= (t.end || t.start);
+  const st = s ? { ...s } : { day: day || (inTrip ? td : t.start || td), time: '', title: place ? place.name : '', address: place ? (place.address || '') : '', notes: '', docId: '', placeId: place ? place.id : '' };
+  openSheet(`<h3>${s ? 'Stop' : 'Add stop'}</h3>
+    <label class="lbl" for="sWhat">What</label><input class="input" id="sWhat" maxlength="90" value="${esc(st.title)}" placeholder="e.g. Sunset at Lago Pehoé">
+    <div class="two"><div><label class="lbl" for="sDay">Day</label><input class="input" id="sDay" type="date" value="${st.day}"></div>
+      <div><label class="lbl" for="sTime">Time</label><input class="input" id="sTime" type="time" value="${st.time || ''}"></div></div>
+    <label class="lbl" for="sAddr">Place / address</label><input class="input" id="sAddr" maxlength="160" value="${esc(st.address || '')}" placeholder="optional – opens in Maps">
+    <label class="lbl" for="sNotes">Notes</label><textarea class="input" id="sNotes" rows="2" maxlength="400" placeholder="optional">${esc(st.notes || '')}</textarea>
+    <label class="lbl" for="sDoc">Linked document</label><select class="input" id="sDoc">${docOptions(docs, st.docId)}</select>
+    <div class="actions">${s ? `<button class="btn danger" id="sDel">${icon('trash-2', 17)}Delete</button>` : '<button class="btn ghost" id="sCancel">Cancel</button>'}<button class="btn primary" id="sSave">${s ? 'Save' : 'Add stop'}</button></div>`,
+  sheet => {
+    if (!s && !place) setTimeout(() => $('#sWhat', sheet).focus(), 250);
+    const c = $('#sCancel', sheet); if (c) c.onclick = () => back();
+    $('#sSave', sheet).onclick = async () => {
+      const title = $('#sWhat', sheet).value.trim(), d = $('#sDay', sheet).value;
+      if (!title) { $('#sWhat', sheet).focus(); toast('What is the plan?'); return; }
+      if (!d) { toast('Pick a day'); return; }
+      const rec = { day: d, time: $('#sTime', sheet).value, title, address: $('#sAddr', sheet).value.trim(), notes: $('#sNotes', sheet).value.trim(), docId: $('#sDoc', sheet).value, placeId: st.placeId || '' };
+      if (s) Object.assign(s, rec); else p.stops.push({ id: DB.uid(), created: Date.now(), ...rec });
+      (planFold[t.id] = planFold[t.id] || {})[d] = true;
+      await savePlan(t); await back(); toast(s ? 'Saved' : `Added to ${fmtDate(d, { weekday: 1 })}`); renderTrip(t.id);
+    };
+    const del = $('#sDel', sheet);
+    if (del) del.onclick = async () => { if (!confirm(`Delete “${s.title}”?`)) return; p.stops = p.stops.filter(x => x.id !== s.id); await savePlan(t); await back(); toast('Stop deleted'); renderTrip(t.id); };
+  });
+}
+
+function openPlaceSheet(t, id) {
+  const p = planOf(t), pl = id ? p.places.find(x => x.id === id) : null;
+  if (id && !pl) return;
+  const st = pl ? { ...pl } : { name: '', kind: 'sight', address: '', url: '', notes: '' };
+  openSheet(`<h3>${pl ? 'Place' : 'Save a place'}</h3>
+    <label class="lbl" for="pName">Name</label><input class="input" id="pName" maxlength="80" value="${esc(st.name)}" placeholder="e.g. Mirador Las Torres">
+    <span class="lbl">Type</span>${pickerHTML(PK.KINDS, st.kind, 'kd')}
+    <label class="lbl" for="pAddr">Address or Google Maps link</label><input class="input" id="pAddr" maxlength="300" value="${esc(st.url || st.address || '')}" placeholder="optional – paste a Maps link or type the area">
+    <label class="lbl" for="pNotes">Notes</label><textarea class="input" id="pNotes" rows="2" maxlength="400" placeholder="optional">${esc(st.notes || '')}</textarea>
+    <div class="actions">${pl ? `<button class="btn danger" id="pDel">${icon('trash-2', 17)}Delete</button>` : '<button class="btn ghost" id="pCancel">Cancel</button>'}<button class="btn primary" id="pSave">${pl ? 'Save' : 'Save place'}</button></div>`,
+  sheet => {
+    $$('[data-kd]', sheet).forEach(x => x.onclick = () => { st.kind = x.dataset.kd; $$('[data-kd]', sheet).forEach(y => y.classList.toggle('on', y === x)); });
+    if (!pl) setTimeout(() => $('#pName', sheet).focus(), 250);
+    const c = $('#pCancel', sheet); if (c) c.onclick = () => back();
+    $('#pSave', sheet).onclick = async () => {
+      const name = $('#pName', sheet).value.trim(), a = $('#pAddr', sheet).value.trim();
+      if (!name) { $('#pName', sheet).focus(); toast('Name the place'); return; }
+      const isUrl = /^https?:\/\//i.test(a);
+      const rec = { name, kind: st.kind, address: isUrl ? '' : a, url: isUrl ? a : '', notes: $('#pNotes', sheet).value.trim() };
+      if (pl) Object.assign(pl, rec); else p.places.push({ id: DB.uid(), created: Date.now(), ...rec });
+      await savePlan(t); await back(); toast(pl ? 'Saved' : `${name} saved`); renderTrip(t.id);
+    };
+    const del = $('#pDel', sheet);
+    if (del) del.onclick = async () => {
+      const used = p.stops.filter(s => s.placeId === pl.id).length;
+      if (!confirm(`Delete “${pl.name}”?${used ? `\n\nIt stays in your day plan (${used} stop${used > 1 ? 's' : ''}).` : ''}`)) return;
+      p.places = p.places.filter(x => x.id !== pl.id); await savePlan(t); await back(); toast('Place deleted'); renderTrip(t.id);
+    };
   });
 }
 
@@ -1428,7 +1655,7 @@ function openTripSheet(trip) {
     if (isNew) { $('#tCancel', sheet).onclick = () => back(); setTimeout(() => $('#tDest', sheet).focus(), 250); }
     else $('#tDel', sheet).onclick = async () => {
       const cur = await DB.getTrip(t.id);
-      const n = (await DB.docsFor(t.id)).length + (cur.noteItems || []).length + (cur.todos || []).length + packStats(cur).total + (hasSplit(cur) ? 1 : 0);
+      const n = (await DB.docsFor(t.id)).length + (cur.noteItems || []).length + (cur.todos || []).length + packStats(cur).total + (hasSplit(cur) ? 1 : 0) + PlanKit.count(cur.plan);
       if (n) { alert(`This trip still has documents, notes or tasks.\n\nUse “End trip” to back them up as a zip first, then delete.`); return; }
       if (!confirm(`Delete the empty trip “${t.destination}”?`)) return;
       await DB.deleteTrip(t.id); await back(); toast('Trip deleted'); navigate('/', true);
@@ -1463,8 +1690,9 @@ async function openEndTrip(t) {
   const name = ZipIO.backupName(t) + '.zip';
   const nNotes = (t.noteItems || []).length, nTodo = (t.todos || []).length, nPack = packStats(t).total;
   const nSplit = t.split ? (t.split.expenses || []).length + (t.split.payments || []).length : 0;
-  const keep = docs.length + nNotes + nTodo + nPack + nSplit > 0 || hasSplit(t);
-  const tree = keep ? used.map(c => `  ├ ${c.folder}/  (${docs.filter(d => d.category === c.id).length})`).join('\n') + (nTodo ? `\n  ├ ToDo.txt  (${nTodo})` : '') + (nPack ? `\n  ├ Packing.txt  (${nPack})` : '') + (nSplit ? `\n  ├ SplitPal.txt  (${nSplit})` : '') + (nNotes ? `\n  ├ Notes.txt  (${nNotes})` : '') + '\n  └ trip.json' : '';
+  const nPlan = PlanKit.count(t.plan);
+  const keep = docs.length + nNotes + nTodo + nPack + nSplit + nPlan > 0 || hasSplit(t);
+  const tree = keep ? used.map(c => `  ├ ${c.folder}/  (${docs.filter(d => d.category === c.id).length})`).join('\n') + (nPlan ? `\n  ├ Plan.txt  (${nPlan})` : '') + (nTodo ? `\n  ├ ToDo.txt  (${nTodo})` : '') + (nPack ? `\n  ├ Packing.txt  (${nPack})` : '') + (nSplit ? `\n  ├ SplitPal.txt  (${nSplit})` : '') + (nNotes ? `\n  ├ Notes.txt  (${nNotes})` : '') + '\n  └ trip.json' : '';
   openSheet(`
     <h3>End trip · ${esc(t.destination)} ${flag(t.country)}</h3>
     <div class="summary"><div><b>${docs.length}</b><span>DOCS</span></div><div><b>${nTodo}</b><span>TASKS</span></div><div><b>${nNotes}</b><span>NOTES</span></div><div><b>${fmtSize(size)}</b><span>SIZE</span></div></div>

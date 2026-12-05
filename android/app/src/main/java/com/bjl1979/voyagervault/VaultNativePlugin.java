@@ -293,6 +293,19 @@ public class VaultNativePlugin extends Plugin {
         return c;
     }
 
+    /** Opens a link in another app: Google Maps for places, the dialler for phone numbers. */
+    @PluginMethod
+    public void openUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (!(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("tel:") || url.startsWith("geo:"))) { call.reject("Unsupported link"); return; }
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (Exception e) { call.reject("No app can open this: " + e.getMessage()); }
+    }
+
     /** Reads a small text file (the version list) from the internet. */
     @PluginMethod
     public void fetchText(PluginCall call) {

@@ -80,6 +80,7 @@
 
     // ---- in-app updates (Android app only) ----
     UPDATE_URL: 'https://bjl1979.github.io/voyager-vault/downloads/version.json',
+    async openUrl(url) { const v = V(); if (!v) { window.open(url, '_blank', 'noopener'); return; } await v.openUrl({ url }); },
     async fetchText(url) { const v = V(); if (!v) throw new Error('not in app'); return (await v.fetchText({ url })).text; },
     async appInfo() { const v = V(); if (!v) return null; try { return await v.appInfo(); } catch { return null; } },
     /** {current, latest, available} – latest is the published version.json */

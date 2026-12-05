@@ -1,7 +1,7 @@
 {
-  "versionCode": 15,
-  "versionName": "2.5.1",
-  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.5.1.apk",
+  "versionCode": 16,
+  "versionName": "2.6.0",
+  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.6.0.apk",
   "sizeMB": "4.1",
-  "notes": "The shared-expenses tab is now called SplitPal. Log shared costs, see who owes whom with the fewest payments, settle up, and show balances in one currency, all private on your phone."
+  "notes": "New Plan tab: bookings with tap-to-copy confirmation numbers, a day-by-day itinerary with your bookings dropped in, and places to visit that open in Google Maps. Essentials now shows your next booking."
 }

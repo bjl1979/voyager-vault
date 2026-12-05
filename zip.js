@@ -38,6 +38,7 @@ const ZipIO = {
         (x.remindAt ? `  (remind ${x.remindAt.replace('T', ' ')})` : '') +
         (x.details ? `\n    ${x.details}` : '')).join('\n') + '\n');
     }
+    if (trip.plan && typeof PlanKit !== 'undefined' && PlanKit.count(trip.plan)) root.file('Plan.txt', PlanKit.summaryText(trip.plan, trip));
     const sp = trip.split;
     if (sp && ((sp.expenses || []).length || (sp.payments || []).length) && typeof SplitMath !== 'undefined') root.file('SplitPal.txt', SplitMath.summaryText(sp, trip.destination));
     const secs = (trip.carry && trip.carry.sections) || [];
