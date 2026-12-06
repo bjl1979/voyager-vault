@@ -1,6 +1,6 @@
 /* Voyager Vault – offline travel document folders (all data stays on this device) */
 'use strict';
-const APP_VERSION = '2.6.0';
+const APP_VERSION = '2.6.1';
 
 const CATS = [
   { id: 'passport',  label: 'Passport / ID',  short: 'Passport',  folder: 'Passport_ID',  ic: 'book-user', c1: '#818CF8', c2: '#6366F1' },
@@ -1094,7 +1094,7 @@ function splitView(t) {
   const one = sp.showIn !== 'asis' && !missing.length;
   const curs = Object.keys(net).filter(c => Object.values(net[c]).some(v => v));
   const mine = curs.map(c => ({ c, v: net[c][SM.ME] || 0 })).filter(x => x.v);
-  const plans = curs.flatMap(c => SM.settle(net[c]).map(s => ({ ...s, c })));
+  const plans = SM.plans(sp, { simplify: !!sp.simplify, to: sp.showIn, fx, mine: fxMine });
   const withYou = {};   // person → currency → + they owe you / − you owe them
   for (const s of plans) {
     if (s.to === SM.ME) { const o = (withYou[s.from] = withYou[s.from] || {}); o[s.c] = (o[s.c] || 0) + s.amount; }
@@ -1131,6 +1131,7 @@ function splitHTML(t) {
   let h = `<div class="xshow"><label for="xShowIn">Show balances in</label>
       <select id="xShowIn" class="input">${showOpts.map(c => `<option value="${c}"${c === sp.showIn ? ' selected' : ''}>${c === 'asis' ? 'As spent (each currency)' : c}</option>`).join('')}</select>
       <button class="linkbtn" data-xs="rates">Rates</button></div>${fxLine}
+    ${others.length > 1 ? `<button type="button" class="toggle xsimp ${sp.simplify ? 'on' : ''}" data-xs="simplify" aria-pressed="${!!sp.simplify}"><span class="sw"></span><span>Simplify (fewest payments)${sp.simplify ? '<small>Combines debts so the group makes fewer payments. Someone may pay a person they didn\'t borrow from.</small>' : '<small>Off: everyone pays back the person who paid for them.</small>'}</span></button>` : ''}
     <div class="xsum"><div class="xsum-h">${icon('scale', 15, 2.3)}Your balance</div>
       ${!v.mine.length ? (sp.expenses.length ? `<div class="xsum-big even">${icon('check', 18, 3)}All settled up</div>` : '<div class="xsum-big" style="font-size:16px;color:var(--muted)">Nothing spent yet</div>') : ''}
       ${owed.map(x => `<div class="xsum-row"><span>You are owed</span><b class="pos">${F(x.v, x.c)}</b></div>`).join('')}
@@ -1171,6 +1172,7 @@ function wireSplit(t) {
     else if (k === 'pay') openPaymentSheet(t, id);
     else if (k === 'settle') openPaymentSheet(t);
     else if (k === 'rates') openRatesSheet(t);
+    else if (k === 'simplify') { sp.simplify = !sp.simplify; DB.saveTrip(t).then(() => { toast(sp.simplify ? 'Fewest payments' : 'Direct payments: pay back whoever paid'); renderTrip(t.id); }); }
   };
   [$('.tabbody', app), $('.bar', app)].forEach(el => el && el.addEventListener('click', handler));
   const sel = $('#xShowIn', app);

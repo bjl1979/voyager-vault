@@ -69,6 +69,44 @@
       return out;
     },
 
+    /** Direct debts: everyone owes whoever paid for them; payments and opposite debts cancel within each pair. */
+    pairwise(sp) {
+      const m = {};   // currency → "a|b" (a < b) → amount a owes b (negative: b owes a)
+      const owe = (c, from, to, v) => {
+        if (from === to || !v) return;
+        const [a, b, sg] = from < to ? [from, to, 1] : [to, from, -1], k = a + '|' + b;
+        (m[c] = m[c] || {}); m[c][k] = (m[c][k] || 0) + sg * v;
+      };
+      for (const e of sp.expenses || []) for (const [id, v] of Object.entries(S.shares(e.amount, e.split))) owe(e.currency, id, e.paidBy, v);
+      for (const p of sp.payments || []) owe(p.currency, p.to, p.from, p.amount);
+      const out = {};
+      for (const [c, pairs] of Object.entries(m)) for (const [k, v] of Object.entries(pairs)) {
+        if (!v) continue;
+        const [a, b] = k.split('|');
+        (out[c] = out[c] || []).push(v > 0 ? { from: a, to: b, amount: v } : { from: b, to: a, amount: -v });
+      }
+      return out;
+    },
+    /** Who pays whom: direct debts by default, or the fewest payments when simplify is on.
+     *  to = 'asis' (each currency) or a currency code to show everything in. */
+    plans(sp, { simplify = false, to = 'asis', fx = null, mine = {} } = {}) {
+      const raw = S.balances(sp);
+      let one = to !== 'asis' && !S.convertNet(raw, to, fx, mine).missing.length;
+      if (simplify) {
+        const net = one ? S.convertNet(raw, to, fx, mine).net : raw;
+        return Object.keys(net).flatMap(c => S.settle(net[c]).map(s => ({ ...s, c })));
+      }
+      const pw = S.pairwise(sp);
+      if (!one) return Object.entries(pw).flatMap(([c, list]) => list.map(s => ({ ...s, c })));
+      const merged = {};
+      for (const [c, list] of Object.entries(pw)) for (const s of list) {
+        const [a, b, sg] = s.from < s.to ? [s.from, s.to, 1] : [s.to, s.from, -1], k = a + '|' + b;
+        const r = c === to ? s.amount : s.amount / 10 ** S.dec(c) / S.rate(c, fx, mine) * S.rate(to, fx, mine) * 10 ** S.dec(to);
+        merged[k] = (merged[k] || 0) + sg * r;
+      }
+      return Object.entries(merged).map(([k, v]) => { const [a, b] = k.split('|'), x = Math.round(v); return x > 0 ? { from: a, to: b, amount: x, c: to } : x < 0 ? { from: b, to: a, amount: -x, c: to } : null; }).filter(Boolean);
+    },
+
     // ---------- currency conversion (rates = units of a currency per 1 USD) ----------
     rate(c, fx, mine) { return c === 'USD' ? 1 : ((mine || {})[c] || (fx && fx.rates && fx.rates[c]) || null); },
     conv(minor, from, to, fx, mine) {
@@ -110,7 +148,7 @@
       for (const e of [...(sp.expenses || [])].sort((a, b) => a.at - b.at))
         L.push(`  ${date(e.at)}  ${e.desc}  ${S.fmt(e.amount, e.currency)}  paid by ${name(e.paidBy)}  split with ${e.split.map(name).join(', ')}`);
       if ((sp.payments || []).length) { L.push('', 'PAYMENTS'); for (const p of sp.payments) L.push(`  ${date(p.at)}  ${name(p.from)} paid ${name(p.to)}  ${S.fmt(p.amount, p.currency)}`); }
-      const net = S.balances(sp), plan = Object.keys(net).flatMap(c => S.settle(net[c]).map(s => `  ${name(s.from)} → ${name(s.to)}  ${S.fmt(s.amount, c)}`));
+      const plan = S.plans(sp, { simplify: !!sp.simplify }).map(s => `  ${name(s.from)} → ${name(s.to)}  ${S.fmt(s.amount, s.c)}`);
       L.push('', 'TO SETTLE UP', ...(plan.length ? plan : ['  All settled up']));
       return L.join('\n') + '\n';
     },
