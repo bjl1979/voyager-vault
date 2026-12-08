@@ -1333,9 +1333,18 @@ async function buildSplitPdf(t) {
   const doc = new JsPDF({ unit: 'mm', format: 'a4' });
   const W = 210, H = 297, M = 14, BOT = H - 18;
   const NAVY = [11, 37, 69], AZURE = [30, 111, 217], MUTED = [110, 128, 150], LINE = [222, 229, 238], GREEN = [11, 138, 85], RED = [196, 43, 60];
-  const v = splitView(t), sp = v.sp, nm = id => pdfSafe(pName(sp, id)) || 'Someone';
+  const sp = splitOf(t), nm = id => pdfSafe(pName(sp, id)) || 'Someone';
   const ordered = [SM.ME, ...sp.people.filter(p => p.id !== SM.ME).map(p => p.id)];
-  const mode = `${sp.simplify ? 'Simplified: fewest payments' : 'Direct: everyone pays back whoever paid'}   ·   ${v.one ? `Amounts in ${sp.showIn}` : 'Each currency as spent'}`;
+  // Amounts always in the currency they were paid in; the "Show balances in" currency goes in brackets.
+  const raw = SM.balances(sp);
+  const T = sp.showIn !== 'asis' && !SM.convertNet(raw, sp.showIn, fx, fxMine).missing.length ? sp.showIn : null;
+  const cv = (m, c) => c === T ? m : SM.conv(m, c, T, fx, fxMine);
+  const money = (m, c) => pdfMoney(m, c) + (T && c !== T ? `  (${pdfMoney(cv(m, c), T)})` : '');
+  const sum = o => { const es = Object.entries(o).filter(([, x]) => x); const base = es.map(([c, x]) => pdfMoney(x, c)).join('  +  ');
+    return T && (es.length > 1 || (es[0] && es[0][0] !== T)) ? `${base}  (${pdfMoney(es.reduce((s, [c, x]) => s + cv(x, c), 0), T)})` : base; };
+  const plans = SM.plans(sp, { simplify: !!sp.simplify, to: 'asis', fx, mine: fxMine });
+  const mode = `${sp.simplify ? 'Simplified: fewest payments' : 'Direct: everyone pays back whoever paid'}   ·   ${T ? `Amounts as paid, ${T} in brackets` : 'Amounts as paid'}`;
+  const AMTW = T ? 82 : 52;
   let y = 0;
 
   const header = first => {
@@ -1363,40 +1372,44 @@ async function buildSplitPdf(t) {
     y += 12;
   };
   const row = (left, right, { bold = false, color = NAVY, size = 10.5, sub = '', indent = 3 } = {}) => {
-    const lines = doc.splitTextToSize(left, W - 2 * M - 52 - indent);
+    const lines = doc.splitTextToSize(left, W - 2 * M - AMTW - indent);
     const rh = Math.max(7, lines.length * 4.6 + (sub ? 4.2 : 0) + 2.4);
     need(rh);
     doc.setTextColor(...NAVY); doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(size);
     doc.text(lines, M + indent, y + 3.3);
-    if (sub) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text(sub, M + indent, y + 3.3 + lines.length * 4.6); }
+    if (sub) { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED); doc.text(doc.splitTextToSize(sub, W - 2 * M - indent - 4)[0], M + indent, y + 3.3 + lines.length * 4.6); }
     if (right) { doc.setFont('helvetica', 'bold'); doc.setFontSize(size); doc.setTextColor(...color); doc.text(right, W - M - 2, y + 3.3, { align: 'right' }); }
     doc.setDrawColor(...LINE); doc.setLineWidth(0.2); doc.line(M + indent, y + rh - 1.6, W - M, y + rh - 1.6);
     y += rh;
   };
 
   header(true);
-  // your summary
+  // your summary, per currency paid
   strip('YOUR BALANCE');
-  if (!v.mine.length) row('You are all settled up', '', { bold: true });
-  for (const x of v.mine.filter(x => x.v > 0)) row('You are owed', pdfMoney(x.v, x.c), { color: GREEN });
-  for (const x of v.mine.filter(x => x.v < 0)) row('You owe', pdfMoney(-x.v, x.c), { color: RED });
-  const sum = o => Object.entries(o).map(([c, x]) => pdfMoney(x, c)).join('  +  ');
-  if (Object.keys(v.spent).length) row('Group spent', sum(v.spent), { color: NAVY, bold: false });
-  if (Object.keys(v.yourShare).length) row('Your share', sum(v.yourShare), { color: NAVY });
+  const mineC = Object.keys(raw).map(c => ({ c, v: raw[c][SM.ME] || 0 })).filter(x => x.v);
+  if (!mineC.length) row('You are all settled up', '', { bold: true });
+  const owedO = {}, oweO = {}; mineC.forEach(x => { if (x.v > 0) owedO[x.c] = x.v; else oweO[x.c] = -x.v; });
+  if (Object.keys(owedO).length) row('You are owed', sum(owedO), { color: GREEN });
+  if (Object.keys(oweO).length) row('You owe', sum(oweO), { color: RED });
+  if (T && mineC.length > 1) { const n = mineC.reduce((s, x) => s + cv(x.v, x.c), 0); row(`Overall, in ${T}`, n > 0 ? `you are owed ${pdfMoney(n, T)}` : n < 0 ? `you owe ${pdfMoney(-n, T)}` : 'even', { color: n > 0 ? GREEN : n < 0 ? RED : NAVY, bold: true }); }
+  const spent = {}, share = {};
+  for (const e of sp.expenses) { spent[e.currency] = (spent[e.currency] || 0) + e.amount; if (e.split.includes(SM.ME)) share[e.currency] = (share[e.currency] || 0) + SM.shares(e.amount, e.split)[SM.ME]; }
+  if (Object.keys(spent).length) row('Group spent', sum(spent));
+  if (Object.keys(share).length) row('Your share', sum(share));
   y += 4;
 
   // pending payments, grouped by who pays (you first)
-  const payers = ordered.filter(id => v.plans.some(s => s.from === id));
-  strip('PENDING PAYMENTS', v.plans.length ? `${v.plans.length} payment${v.plans.length === 1 ? '' : 's'}` : '');
-  if (!v.plans.length) row('Everyone is settled up. Nothing to pay.', '', { bold: true, color: GREEN });
+  const payers = ordered.filter(id => plans.some(s => s.from === id));
+  strip('PENDING PAYMENTS', plans.length ? `${plans.length} payment${plans.length === 1 ? '' : 's'}` : '');
+  if (!plans.length) row('Everyone is settled up. Nothing to pay.', '', { bold: true, color: GREEN });
   for (const id of payers) {
-    const mineRows = v.plans.filter(s => s.from === id).sort((a, b) => ordered.indexOf(a.to) - ordered.indexOf(b.to));
-    need(9 + 7 * Math.min(mineRows.length, 2));
+    const rows = plans.filter(s => s.from === id).sort((a, b) => ordered.indexOf(a.to) - ordered.indexOf(b.to) || a.c.localeCompare(b.c));
+    need(9 + 7 * Math.min(rows.length, 2));
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(...AZURE);
     doc.text(id === SM.ME ? 'YOU PAY' : `${nm(id).toUpperCase()} PAYS`, M + 1, y + 3); y += 6.5;
-    for (const s of mineRows) row(`${nm(s.from)}  ->  ${nm(s.to)}`, pdfMoney(s.amount, s.c), { color: s.from === SM.ME ? RED : s.to === SM.ME ? GREEN : NAVY, indent: 5 });
-    const tot = {}; mineRows.forEach(s => { tot[s.c] = (tot[s.c] || 0) + s.amount; });
-    if (mineRows.length > 1) row(id === SM.ME ? 'Total you pay' : `Total ${nm(id)} pays`, sum(tot), { bold: true, indent: 5, size: 10 });
+    for (const s of rows) row(`${nm(s.from)}  ->  ${nm(s.to)}`, money(s.amount, s.c), { color: s.from === SM.ME ? RED : s.to === SM.ME ? GREEN : NAVY, indent: 5 });
+    const tot = {}; rows.forEach(s => { tot[s.c] = (tot[s.c] || 0) + s.amount; });
+    if (rows.length > 1) row(id === SM.ME ? 'Total you pay' : `Total ${nm(id)} pays`, sum(tot), { bold: true, indent: 5, size: 10 });
     y += 2.5;
   }
   y += 3;
@@ -1406,21 +1419,20 @@ async function buildSplitPdf(t) {
   strip('EXPENSES', `${exps.length}`, [70, 90, 120]);
   for (const e of exps) {
     const who = e.split.length === sp.people.length ? 'everyone' : e.split.map(nm).join(', ');
-    const conv = v.one && e.currency !== sp.showIn ? `  (= ${pdfMoney(SM.conv(e.amount, e.currency, sp.showIn, fx, fxMine), sp.showIn)})` : '';
-    row(pdfSafe(e.desc) || 'Expense', pdfMoney(e.amount, e.currency), { sub: `${fmtDate(localDate(e.at), {})} · paid by ${nm(e.paidBy)} · split with ${who}${conv}`, size: 10 });
+    row(pdfSafe(e.desc) || 'Expense', money(e.amount, e.currency), { sub: `${fmtDate(localDate(e.at), {})} · paid by ${nm(e.paidBy)} · split with ${who}`, size: 10 });
   }
   if (sp.payments.length) {
     y += 3; strip('PAYMENTS ALREADY MADE', `${sp.payments.length}`, [70, 90, 120]);
-    for (const p of sp.payments.slice().sort((a, b) => a.at - b.at)) row(`${nm(p.from)}  ->  ${nm(p.to)}`, pdfMoney(p.amount, p.currency), { sub: fmtDate(localDate(p.at), {}), size: 10 });
+    for (const p of sp.payments.slice().sort((a, b) => a.at - b.at)) row(`${nm(p.from)}  ->  ${nm(p.to)}`, money(p.amount, p.currency), { sub: fmtDate(localDate(p.at), {}), size: 10 });
   }
 
-  // footer (+ the exchange rates used)
-  const others = v.one ? v.usedCurs.filter(c => c !== sp.showIn) : [];
-  const rates = others.map(c => { const r = rateOf(c) / rateOf(sp.showIn); return `1 ${sp.showIn} = ${r.toLocaleString('en-US', { maximumFractionDigits: r < 10 ? 3 : 1 })} ${c}${fxMine[c] ? ' (your rate)' : ''}`; }).join('   ·   ');
+  // footer (+ the exchange rates used for the brackets)
+  const usedCurs = [...new Set([...sp.expenses.map(e => e.currency), ...sp.payments.map(p => p.currency)])];
+  const rates = T ? usedCurs.filter(c => c !== T).map(c => { const r = rateOf(c) / rateOf(T); return `1 ${T} = ${r.toLocaleString('en-US', { maximumFractionDigits: r < 10 ? 3 : 1 })} ${c}${fxMine[c] ? ' (your rate)' : ''}`; }).join('   ·   ') : '';
   const pages = doc.getNumberOfPages(), made = fmtDate(todayStr());
   for (let n = 1; n <= pages; n++) {
     doc.setPage(n); doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
-    if (rates) doc.text(`Rates used: ${rates}`, M, H - 13);
+    if (rates) doc.text(`Bracket amounts use: ${rates}`, M, H - 13);
     doc.text(`Voyager Vault  ·  made ${made}`, M, H - 8); doc.text(`Page ${n} of ${pages}`, W - M, H - 8, { align: 'right' });
   }
   const name = `${ZipIO.safe(t.destination).replace(/ /g, '_')}_SplitPal_Pending.pdf`;
@@ -1431,7 +1443,7 @@ function openSplitPdfSheet(t) {
   const v = splitView(t);
   if (!v.sp.expenses.length) { toast('Add an expense first'); return; }
   openSheet(`<h3>Pending payments PDF · ${esc(t.destination)}</h3>
-    <p class="sub">${v.plans.length ? `${v.plans.length} pending payment${v.plans.length === 1 ? '' : 's'} for everyone in the group` : 'Everyone is settled up'}, grouped by who pays, with the expense list underneath. ${v.sp.simplify ? 'Uses <b>fewest payments</b>' : 'Uses <b>direct payments</b>'} and ${v.one ? `amounts in <b>${v.sp.showIn}</b>` : '<b>each currency as spent</b>'}, as on this screen.</p>
+    <p class="sub">${v.plans.length ? `${v.plans.length} pending payment${v.plans.length === 1 ? '' : 's'} for everyone in the group` : 'Everyone is settled up'}, grouped by who pays, with the expense list underneath. Amounts are in the currency paid${v.one ? `, with <b>${v.sp.showIn}</b> in brackets` : ''}. ${v.sp.simplify ? 'Uses <b>fewest payments</b>' : 'Uses <b>direct payments</b>'}, as on this screen.</p>
     <div class="actions">${Native.isApp
       ? `<button class="btn ghost" id="pdfShare">${icon('share-2', 17)}Share</button><button class="btn primary" id="pdfSave">${icon('file-text', 17)}Save PDF</button>`
       : `<button class="btn ghost" id="pdfCancel">Cancel</button><button class="btn primary" id="pdfSave">${icon('file-text', 17)}Download PDF</button>`}</div>`,
