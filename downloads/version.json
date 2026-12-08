@@ -1,7 +1,7 @@
 {
-  "versionCode": 17,
-  "versionName": "2.6.1",
-  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.6.1.apk",
+  "versionCode": 18,
+  "versionName": "2.6.2",
+  "apk": "https://bjl1979.github.io/voyager-vault/downloads/VoyagerVault-2.6.2.apk",
   "sizeMB": "4.1",
-  "notes": "SplitPal now shows who you owe directly: everyone pays back the person who paid for them. Turn on 'Simplify (fewest payments)' in a trip to merge debts into fewer payments."
+  "notes": "SplitPal: download or share a PDF of everyone's pending payments, grouped by who pays, with the expense list. Amounts are in the currency paid, with your chosen currency in brackets."
 }
