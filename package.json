@@ -1,6 +1,6 @@
 {
   "name": "voyager-vault",
-  "version": "2.6.1",
+  "version": "2.6.2",
   "private": true,
   "description": "Offline travel document vault - Android app wrapper (Capacitor)",
   "scripts": {
